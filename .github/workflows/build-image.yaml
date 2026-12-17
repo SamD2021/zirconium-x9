@@ -17,6 +17,7 @@ on:
         options:
           - stable
           - camera
+          - x9-next
 
 concurrency:
   group: build-image-${{ github.workflow }}-${{ github.ref }}
@@ -28,7 +29,7 @@ permissions:
 
 env:
   BUILD_VARIANT: ${{ github.event_name == 'workflow_dispatch' && inputs.variant || 'stable' }}
-  IMAGE_FULL: localhost/zirconium-x9:${{ github.event_name == 'workflow_dispatch' && inputs.variant == 'camera' && 'camera' || 'latest' }}
+  IMAGE_FULL: localhost/zirconium-x9:${{ github.event_name == 'workflow_dispatch' && inputs.variant != 'stable' && inputs.variant || 'latest' }}
   IMAGE_REGISTRY: ghcr.io
   IMAGE_REPOSITORY: ghcr.io/samd2021/zirconium-x9
 
@@ -59,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           just --fmt --check
-          bash -n scripts/prepare scripts/clean scripts/assert-image scripts/verify-published-image scripts/verify-1password-key
+          bash -n scripts/prepare scripts/prepare-release scripts/personal scripts/clean scripts/assert-image scripts/verify-published-image scripts/verify-1password-key
           scripts/verify-1password-key
           bash -n overlay/mkosi.profiles/x9/mkosi.postinst.chroot
           bash -n overlay/mkosi.profiles/x9/mkosi.extra/usr/lib/systemd/system-sleep/zirconium-x9-fprintd
@@ -135,13 +136,11 @@ jobs:
           EOF
           sudo chmod 0644 "${registries_file}"
 
-          if [[ "${BUILD_VARIANT}" == camera ]]; then
-            tags=(camera)
-          else
-            short_sha="${GITHUB_SHA:0:12}"
-            date_tag="$(date -u +%Y%m%d)"
-            tags=(latest 45 "sha-${short_sha}" "${date_tag}")
-          fi
+          case "$BUILD_VARIANT" in
+            camera|x9-next) tags=("$BUILD_VARIANT") ;;
+            stable) tags=(latest 45 "sha-${GITHUB_SHA:0:12}" "$(date -u +%Y%m%d)") ;;
+            *) exit 2 ;;
+          esac
 
           for tag in "${tags[@]}"; do
             target="${IMAGE_REPOSITORY}:${tag}"
@@ -154,7 +153,7 @@ jobs:
               --sign-by-sigstore-private-key="${private_key}" \
               --sign-passphrase-file="${passphrase}" \
               "${target}" "docker://${target}"
-            if [[ "${tag}" == latest || "${BUILD_VARIANT}" == camera ]]; then
+            if [[ "${tag}" == latest || "${tag}" == x9-next || "${tag}" == camera ]]; then
               printf 'digest=%s\n' "$(<"${digest_file}")" >>"${GITHUB_OUTPUT}"
               printf 'tag=%s\n' "${tag}" >>"${GITHUB_OUTPUT}"
             fi
