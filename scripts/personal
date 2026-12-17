@@ -42,9 +42,21 @@ cat >"$tmp/build/Containerfile" <<BUILD
 FROM $base
 COPY $name $path
 LABEL org.opencontainers.image.base.digest="$digest" x9.ish="5.8.1.7779"
-RUN echo "$hash  $path" | sha256sum -c - && bootc container lint
+RUN echo "$hash  $path" | sha256sum -c -
+RUN set -eu; set -- /usr/lib/modules/*/initramfs.img; test "\$#" = 1; \
+    kernel=\${1%/*}; mkdir -p /var/roothome; dracut --no-hostonly --force --install "$path" "\$1" --kver "\${kernel##*/}"; \
+    rmdir /var/roothome; lsinitrd -f "${path#/}" "\$1" | sha256sum | grep -Fx "$hash  -"
+RUN bootc container lint
 BUILD
 podman build --network none --pull=never -t "$target:pending" "$tmp/build"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+# Repack locally with the same layer limit as CI. Never push this image.
+just --justfile "$root/upstream/zirconium/Justfile" --working-directory "$root/upstream/zirconium" rechunk "$target:pending"
+"$root/scripts/assert-image" "$target:pending"
+podman run --rm --network none --entrypoint bootc "$target:pending" container lint
+podman run --rm --network none --entrypoint /bin/bash "$target:pending" -ec '
+    lsinitrd -f "$1" /usr/lib/modules/*/initramfs.img | sha256sum | grep -Fx "$2  -"
+' _ "${path#/}" "$hash"
 if podman image exists "$target:latest"; then
     podman tag "$target:latest" "$target:previous"
 fi
