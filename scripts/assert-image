@@ -5,6 +5,12 @@ image="${1:-localhost/zirconium-x9:latest}"
 
 podman image exists "${image}"
 
+podman image inspect "$image" | jq -e '
+    .[0].Config.Labels |
+    (."org.opencontainers.image.version" | startswith("45.")) and
+    (."org.opencontainers.image.created" | fromdateiso8601 > 0)
+' >/dev/null
+
 layer_count="$(podman image inspect --format '{{ len .RootFS.Layers }}' "${image}")"
 # Current Zirconium uses a 256-layer OCI composition. Keep an explicit bound so
 # an unexpectedly layered image is still caught without rejecting that base.
@@ -14,7 +20,9 @@ if (( layer_count > 256 )); then
 fi
 
 podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
+    grep -Fxq "ExecStart=/usr/sbin/tuned-ppd" /usr/lib/systemd/system/tuned-ppd.service.d/10-journal.conf
     rpm -q \
+      brightnessctl playerctl \
       1password \
       alsa-ucm \
       chatgpt \
@@ -128,9 +136,16 @@ podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
         libcamera-tools \
         pipewire-plugin-libcamera \
         v4l-utils
-      printf "%s  %s\n" \
-        8ce12bc3c4355d589a8ad97bebbb036909e5985990ce1cf37789ce60fb52720f \
-        /usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin | sha256sum --check --strict
+      if test -f /usr/lib/zirconium-x9/features/x9-next; then
+          fw=/usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin
+          test ! -e "$fw"
+          rpm -qf "$fw.xz" | grep -q "^intel-vsc-firmware-"
+          xz -dc "$fw.xz" | sha256sum | grep -qx "26fda976b1cd02a8cae79d3b0ac50e57768165948d5c8b681d5e236854c30c2a  -"
+      else
+          printf "%s  %s\n" \
+              8ce12bc3c4355d589a8ad97bebbb036909e5985990ce1cf37789ce60fb52720f \
+              /usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin | sha256sum --check --strict
+      fi
       printf "%s  %s\n" \
         93752fc6abbc286446636bd45d335f75f25d34c704ea636d92cf94c544ae0cc3 \
         /usr/share/libcamera/ipa/simple/imx471.yaml | sha256sum --check --strict

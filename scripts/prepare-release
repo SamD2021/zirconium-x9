@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+image=${1:?expected local image tag}
+# bootc 1.17 reads these from config labels, not manifest annotations.
+# bootupd 0.3.2 rejects null metadata in .bootc-aleph.json.
+created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+version=$(date -u -d "$created" +45.%Y%m%d.%H%M%S)
+podman build --network=none --pull=never --build-arg "BASE=$image" \
+    --label "org.opencontainers.image.version=$version" \
+    --label "org.opencontainers.image.created=$created" \
+    -t "$image" release
