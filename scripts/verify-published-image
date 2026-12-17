@@ -28,4 +28,4 @@ docker:
     use-sigstore-attachments: true
 EOF
 
-skopeo --policy "${work_dir}/policy.json" --registries.d "${work_dir}/registries.d" inspect "docker://${reference}"
+skopeo --policy "${work_dir}/policy.json" --registries.d "${work_dir}/registries.d" copy --preserve-digests "docker://${reference}" "dir:${work_dir}/verified"
