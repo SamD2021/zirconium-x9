@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ $(cat /sys/class/dmi/id/product_name) == 21VV* ]]
+channel=${1:-x9-next}
+case "$channel" in latest|x9-next) ;; *) exit 2 ;; esac
+repo=ghcr.io/samd2021/zirconium-x9
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/zirconium-x9"
+mkdir -p "$cache"
+exec 9>"$cache/build.lock"
+flock -n 9
+tmp=$(mktemp -d "$cache/tmp.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+digest=$(skopeo inspect --format '{{.Digest}}' "docker://$repo:$channel")
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+base="$repo@$digest"
+"$(dirname "$0")/verify-published-image" "$base"
+podman pull "$base"
+target=localhost/x9-personal
+name=ish_ptl_53c4ffad_126d57fb.bin
+path=/usr/lib/firmware/intel/ish/$name
+if podman run --rm --network none --entrypoint /bin/bash "$base" -c 'for f in "$1" "$1.xz" "$1.zst"; do if test -s "$f"; then exit 0; fi; done; exit 1' _ "$path"; then
+    echo "Official firmware mapping found. Verify hardware before retiring the local image."
+    exit 0
+else
+    rc=$?
+    [[ $rc == 1 ]] || exit "$rc"
+fi
+hash=e6b42bc5c0cd4814c92890501ca17126595589ad54a7260f7047598b7eb67264
+if [[ ! -f $cache/$name ]]; then
+    curl -fsS --proto '=https' https://download.lenovo.com/pccbbs/mobiles/n4qhi16w_v2.exe -o "$tmp/setup.exe"
+    echo "4523422abea6723575865d22d31e2588881d0c32038a63268b81cbc389389fc1  $tmp/setup.exe" | sha256sum -c -
+    innoextract -d "$tmp/extracted" "$tmp/setup.exe"
+    find "$tmp/extracted" -type f -path '*/Lenovo/FwImage/0004/ishS_SI_5.8.1.7779.bin' -size 780800c -exec sha256sum {} + >"$tmp/files"
+    source=$(grep "^$hash  " "$tmp/files" | cut -c67-)
+    install -m600 "$source" "$cache/$name"
+fi
+mkdir "$tmp/build"
+install -m644 "$cache/$name" "$tmp/build/$name"
+echo "$hash  $tmp/build/$name" | sha256sum -c -
+cat >"$tmp/build/Containerfile" <<BUILD
+FROM $base
+COPY $name $path
+LABEL org.opencontainers.image.base.digest="$digest" x9.ish="5.8.1.7779"
+RUN echo "$hash  $path" | sha256sum -c - && bootc container lint
+BUILD
+podman build --network none --pull=never -t "$target:pending" "$tmp/build"
+if podman image exists "$target:latest"; then
+    podman tag "$target:latest" "$target:previous"
+fi
+podman tag "$target:pending" "$target:latest"
+podman image inspect --format '{{.Id}}' "$target:latest"
