@@ -1,6 +1,6 @@
-# X9 December validation draft
+# X9 December platform refresh
 
-No image from this change has passed boot testing. Do not deploy from this draft.
+The rechunked stable image reached login in an isolated UEFI guest. Physical X9 testing remains outstanding.
 Test stable first, then x9-next. Keep a known-good deployment for rollback.
 The camera tag retains the original manual workflow. Only stable moves latest and 45.
 

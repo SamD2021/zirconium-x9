@@ -5,6 +5,12 @@ image="${1:-localhost/zirconium-x9:latest}"
 
 podman image exists "${image}"
 
+podman image inspect "$image" | jq -e '
+    .[0].Config.Labels |
+    (."org.opencontainers.image.version" | startswith("45.")) and
+    (."org.opencontainers.image.created" | fromdateiso8601 > 0)
+' >/dev/null
+
 layer_count="$(podman image inspect --format '{{ len .RootFS.Layers }}' "${image}")"
 # Current Zirconium uses a 256-layer OCI composition. Keep an explicit bound so
 # an unexpectedly layered image is still caught without rejecting that base.
@@ -14,6 +20,7 @@ if (( layer_count > 256 )); then
 fi
 
 podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
+    grep -Fxq "ExecStart=/usr/sbin/tuned-ppd" /usr/lib/systemd/system/tuned-ppd.service.d/10-journal.conf
     rpm -q \
       brightnessctl playerctl \
       1password \
