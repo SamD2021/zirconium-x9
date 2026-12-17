@@ -15,6 +15,7 @@ fi
 
 podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
     rpm -q \
+      brightnessctl playerctl \
       1password \
       alsa-ucm \
       chatgpt \
