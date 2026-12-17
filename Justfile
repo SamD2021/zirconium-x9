@@ -31,6 +31,7 @@ load:
     env IMAGE_FULL={{ image }} just --justfile {{ staged }}/Justfile --working-directory {{ staged }} load
 
 rechunk:
+    ./scripts/prepare-release {{ image }}
     env IMAGE_FULL={{ image }} just --justfile {{ staged }}/Justfile --working-directory {{ staged }} rechunk
 
 lint:

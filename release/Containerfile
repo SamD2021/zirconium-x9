@@ -1,0 +1,5 @@
+ARG BASE
+FROM ${BASE}
+# Avoid writing to a log directory that may have no writable SELinux
+# context on first boot. The service's stderr goes to the journal.
+COPY 10-journal.conf /usr/lib/systemd/system/tuned-ppd.service.d/10-journal.conf

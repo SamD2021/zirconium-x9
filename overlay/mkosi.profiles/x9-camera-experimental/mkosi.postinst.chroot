@@ -2,7 +2,6 @@
 set -euo pipefail
 
 test -f /usr/lib/zirconium-x9/features/camera-experimental
-test -f /usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin
 test -f /usr/share/libcamera/ipa/simple/imx471.yaml
 test -f /usr/share/licenses/ipu7-camera-bins/LICENSE
 test -f /usr/share/licenses/zirconium-x9-imx471-tuning/CC0-1.0.txt
@@ -21,9 +20,16 @@ grep --fixed-strings --quiet \
     'filesystems=/var/lib/zirconium-x9-camera/imx471.yaml:ro;' \
     /usr/share/zirconium-x9-camera/flatpak-overrides/io.github.cosmic_utils.camera
 
-printf '%s  %s\n' \
+if test -f /usr/lib/zirconium-x9/features/x9-next; then
+    fw=/usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin
+    test ! -e "$fw"
+    rpm -qf "$fw.xz" | grep -q "^intel-vsc-firmware-"
+    xz -dc "$fw.xz" | sha256sum | grep -qx "26fda976b1cd02a8cae79d3b0ac50e57768165948d5c8b681d5e236854c30c2a  -"
+else
+    printf '%s  %s\n' \
     8ce12bc3c4355d589a8ad97bebbb036909e5985990ce1cf37789ce60fb52720f \
     /usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin | sha256sum --check --strict
+fi
 printf '%s  %s\n' \
     93752fc6abbc286446636bd45d335f75f25d34c704ea636d92cf94c544ae0cc3 \
     /usr/share/libcamera/ipa/simple/imx471.yaml | sha256sum --check --strict
