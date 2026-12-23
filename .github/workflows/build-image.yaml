@@ -74,6 +74,7 @@ jobs:
           set -euo pipefail
           just --fmt --check
           bash -n scripts/prepare scripts/prepare-release scripts/personal scripts/clean scripts/assert-image scripts/verify-published-image scripts/verify-1password-key
+          for script in scripts/build-valent scripts/valent-network packaging/valent/build; do bash -n "$script"; done
           scripts/verify-1password-key
           bash -n overlay/mkosi.profiles/x9/mkosi.postinst.chroot
           bash -n overlay/mkosi.profiles/x9/mkosi.extra/usr/lib/systemd/system-sleep/zirconium-x9-fprintd

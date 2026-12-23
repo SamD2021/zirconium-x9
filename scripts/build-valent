@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+stage="$PWD/.build/zirconium"
+grep -Fxq Release=45 "$stage/mkosi.conf"
+work=$(mktemp -d "$PWD/.build/valent.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/in" "$work/out"
+cp packaging/valent/{build,dex-init.patch} "$work/in/"
+curl --fail --location --retry 3 --output "$work/in/source.rpm" \
+    'https://repos.fyralabs.com/terra45-source/valent-0:0~20260316git.df82168-2.fc45.src.rpm'
+echo "99c13e6ac0aab29b07ec31ca759b7f4b284e707bd491ec8ed83d874b77e38bff  $work/in/source.rpm" | sha256sum -c -
+podman run --rm -v "$work/in:/inputs:ro,Z" -v "$work/out:/out:Z" \
+    registry.fedoraproject.org/fedora:45 bash /inputs/build
+mkdir -p "$stage/mkosi.packages"
+cp "$work/out/"*.rpm "$stage/mkosi.packages/"
