@@ -1,0 +1,19 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -6,3 +6,4 @@
+ #include <glib/gi18n.h>
++#include <libdex.h>
+ #ifdef HAVE_GTK4
+ #include <gtk/gtk.h>
+@@ -53,3 +54,4 @@
+   /* Initialize Valent */
++  dex_init ();
+   valent_debug_init ();
+   valent_plugin_init ();
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -14,3 +14,4 @@
+ valent_deps = [
++  libdex_dep,
+   libvalent_dep,
+ ]

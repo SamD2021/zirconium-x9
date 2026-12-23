@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd /tmp
+dnf -y --setopt=max_parallel_downloads=10 install rpm-build redhat-rpm-config dnf5-plugins patch
+rpm -i --define '_topdir /tmp/rpmbuild' /inputs/source.rpm
+cp /inputs/dex-init.patch rpmbuild/SOURCES/
+spec=rpmbuild/SPECS/valent.spec
+# Expand Terra's %pkg_devel_files macro for a stock Fedora builder.
+sed -i '
+  /^Release:/s/$/.x9.1/
+  /^Source1:/a Patch0: dex-init.patch
+  /^%pkg_devel_files/c Summary: Development files for Valent\nRequires: %{name} = %{version}-%{release}\n%description devel\nDevelopment files for Valent.\n%files devel\n%{_datadir}/vala/vapi/libvalent-1.*\n%{_includedir}/*\n%{_libdir}/pkgconfig/*\n%{_libdir}/libvalent-1.so
+  s/%{evr}/%{version}-%{release}/
+  /^%meson_install/a install -Dm644 /dev/null %{buildroot}%{_datadir}/valent/x9-dex-init
+  /^%files$/a %{_datadir}/valent/x9-dex-init
+' "$spec"
+dnf -y --setopt=max_parallel_downloads=10 builddep "$spec"
+rpmbuild --define '_topdir /tmp/rpmbuild' -bb "$spec"
+rpm2cpio rpmbuild/RPMS/x86_64/valent-0*.rpm | cpio -id ./usr/bin/valent
+nm -D usr/bin/valent | grep -E " U dex_init$"
+cp rpmbuild/RPMS/x86_64/valent-0*.rpm rpmbuild/RPMS/noarch/valent-langpacks-*.rpm /out/

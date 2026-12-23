@@ -2,6 +2,9 @@
 set -euo pipefail
 trap 'printf "X9 post-install failed at line %s: %s\n" "${LINENO}" "${BASH_COMMAND}" >&2' ERR
 
+# Fail if repository selection bypassed the patched local RPM.
+rpm -qf --qf "%{NAME}-%{RELEASE}\n" /usr/share/valent/x9-dex-init | grep -Fx "valent-2.fc45.x9.1"
+
 rpm -q \
     1password \
     alsa-ucm \

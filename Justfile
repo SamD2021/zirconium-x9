@@ -22,9 +22,11 @@ cat-config-camera: prepare
     cd {{ staged }} && mkosi cat-config --debug --profile={{ camera_profiles }}
 
 build: prepare
+    ./scripts/build-valent
     cd {{ staged }} && env GITHUB_TOKEN="${GITHUB_TOKEN:-}" sudo --preserve-env=GITHUB_TOKEN mkosi -B -ff --debug --environment=GITHUB_TOKEN --profile={{ stable_profiles }}
 
 build-camera: prepare
+    ./scripts/build-valent
     cd {{ staged }} && env GITHUB_TOKEN="${GITHUB_TOKEN:-}" sudo --preserve-env=GITHUB_TOKEN mkosi -B -ff --debug --environment=GITHUB_TOKEN --profile={{ camera_profiles }}
 
 load:

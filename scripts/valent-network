@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 3 || ! $1 =~ ^(apply|rollback)$ ]]; then
+    echo "Usage: $0 apply|rollback WIFI_UUID IPV4_SUBNET" >&2
+    exit 2
+fi
+# Authenticate once for the entire transaction, including all readbacks.
+if (( EUID != 0 )); then
+    exec sudo -- "$0" "$@"
+fi
+uuid=$2
+[[ $uuid =~ ^[a-f0-9-]{36}$ ]] || exit 2
+subnet=$(python3 -c '
+import ipaddress, sys
+net = ipaddress.IPv4Network(sys.argv[1])
+if not net.is_private or net.is_loopback or net.is_link_local:
+    sys.exit("Expected a private IPv4 network")
+print(net)' "$3")
+zone=x9-home
+rule="rule family=\"ipv4\" source address=\"$subnet\" service name=\"kdeconnect\" accept"
+[[ $(nmcli -g connection.type con show uuid "$uuid") == 802-11-wireless ]]
+current=$(nmcli -g connection.zone con show uuid "$uuid")
+if [[ -n $current && $current != "$zone" ]]; then
+    echo "Refusing to replace explicit zone $current" >&2
+    exit 1
+fi
+zones=$(firewall-cmd --permanent --get-zones)
+if [[ " $zones " == *" $zone "* ]]; then
+    # Never repurpose an unrelated zone with the same name.
+    [[ $(firewall-cmd --permanent --zone="$zone" --get-description) == "Valent Wi-Fi $uuid" ]]
+    firewall-cmd --permanent --zone="$zone" --query-rich-rule="$rule"
+    if [[ $1 == rollback ]]; then
+        nmcli connection modify uuid "$uuid" connection.zone ""
+        firewall-cmd --permanent --delete-zone="$zone"
+        firewall-cmd --reload
+        exit 0
+    fi
+elif [[ $1 == rollback ]]; then
+    [[ -z $current ]] || nmcli connection modify uuid "$uuid" connection.zone ""
+    exit 0
+else
+    dir=$(mktemp -d)
+    trap 'rm -f "$dir/$zone.xml"; rmdir "$dir"' EXIT
+    cat > "$dir/$zone.xml" <<XML
+<zone>
+  <description>Valent Wi-Fi $uuid</description>
+  <service name="dhcpv6-client"/>
+  <rule family="ipv4">
+    <source address="$subnet"/>
+    <service name="kdeconnect"/>
+    <accept/>
+  </rule>
+</zone>
+XML
+    firewall-cmd --permanent --new-zone-from-file="$dir/$zone.xml"
+fi
+# firewalld enables intra-zone forwarding when creating a zone from a file.
+if firewall-cmd --permanent --zone="$zone" --query-forward >/dev/null; then
+    firewall-cmd --permanent --zone="$zone" --remove-forward
+fi
+if ! firewall-cmd --zone="$zone" --query-rich-rule="$rule" 2>/dev/null; then
+    firewall-cmd --reload
+    firewall-cmd --zone="$zone" --query-rich-rule="$rule"
+fi
+if firewall-cmd --zone="$zone" --query-forward >/dev/null; then
+    firewall-cmd --zone="$zone" --remove-forward
+fi
+if [[ $current != "$zone" ]]; then
+    nmcli connection modify uuid "$uuid" connection.zone "$zone"
+fi
+firewall-cmd --zone="$zone" --list-all

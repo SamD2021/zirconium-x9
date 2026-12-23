@@ -21,6 +21,11 @@ fi
 
 podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
     grep -Fxq "ExecStart=/usr/sbin/tuned-ppd" /usr/lib/systemd/system/tuned-ppd.service.d/10-journal.conf
+    test -f /usr/share/valent/x9-dex-init
+    rpm -qf --qf "%{NAME}-%{RELEASE}\n" /usr/share/valent/x9-dex-init | grep -Fx "valent-2.fc45.x9.1"
+    grep -aFq dex_init /usr/bin/valent
+    grep -Fxq "Exec=/usr/bin/valent --gapplication-service" /usr/share/dbus-1/services/ca.andyholmes.Valent.service
+    test -f /usr/share/applications/ca.andyholmes.Valent.desktop
     rpm -q \
       brightnessctl playerctl \
       1password \
