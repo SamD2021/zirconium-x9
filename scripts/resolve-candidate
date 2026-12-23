@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Direct pushes and read-only PRs have no staged image. Build those on main.
+repo="repos/$GITHUB_REPOSITORY"
+head=$(gh api "$repo/commits/$GITHUB_SHA/pulls" | jq -r --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+    .[] | select(.merged_at and .merge_commit_sha == $sha and .base.ref == "main"
+        and .head.repo.full_name == $repo and .user.login != "dependabot[bot]") | .head.sha')
+[[ -n "$head" ]] || exit 0
+[[ "$head" =~ ^[0-9a-f]{40}$ ]]
+
+# The required image check can complete just before the run is marked successful.
+tree=$(git rev-parse 'HEAD^{tree}')
+for attempt in {1..6}; do
+    runs=$(gh api "$repo/actions/workflows/build-image.yaml/runs?event=pull_request&head_sha=$head&status=success")
+    run=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
+        [.workflow_runs[] | select(.head_repository.full_name == $repo)][0] |
+        select(.) | "\(.id) \(.run_attempt)"' <<<"$runs")
+    [[ -z "$run" ]] || break
+    sleep 5
+done
+if [[ -z "$run" ]]; then
+    echo "No successful PR build for $head" >&2
+    exit 1
+fi
+read -r id number <<<"$run"
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+gh run download "$id" --repo "$GITHUB_REPOSITORY" --name "candidate-$number" --dir "$dir"
+if [[ "$(<"$dir/tree")" != "$tree" ]]; then
+    echo "Merged tree differs from PR build $id. Refusing promotion." >&2
+    exit 1
+fi
+digest=$(<"$dir/digest")
+[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+echo "Promoting $digest from PR build $id"
+echo "digest=$digest" >> "$GITHUB_OUTPUT"

@@ -64,8 +64,12 @@ the colored horizontal bands without granting broad host filesystem access.
 
 The manual `camera` workflow builds, rechunks, asserts, lints, signs, and
 publishes `ghcr.io/samd2021/zirconium-x9:camera` without moving stable tags.
-Normal `main` builds include the camera payload and publish `latest`, `45`, the
-commit tag, and the UTC date tag.
+Same-repository PRs stage an unsigned image on GHCR after inspection and lint.
+On merge, the workflow checks the source tree against the successful PR run
+and signs that exact digest for `latest`, `45`, the commit tag, and the UTC date
+tag. If the record is missing or mismatched, investigate before running a
+manual stable build. Fork and Dependabot merges, direct pushes, scheduled
+runs, and manual runs build fresh images.
 
 The stable image is published as `ghcr.io/samd2021/zirconium-x9:latest` after
 the complete build, rechunk, assertion, lint, and signing pipeline succeeds.

@@ -25,6 +25,8 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
   packages: write
 
 env:
@@ -38,25 +40,36 @@ jobs:
     name: image
     runs-on: ubuntu-26.04
     steps:
+      - name: Checkout recursively
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+
+      - name: Resolve tested image for merged PR
+        if: github.event_name == 'push'
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/resolve-candidate
+
       - name: Free disk space
+        if: steps.candidate.outputs.digest == ''
         uses: hastd/free-disk-space@68572aeaadb7f76bd408246328e95926323402b5 # v0.1.2
         with:
           exclude: |
             /opt/hostedtoolcache/Python
           skip-if-available: 64G
 
-      - name: Checkout recursively
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-
       - name: Install mkosi
+        if: steps.candidate.outputs.digest == ''
         uses: systemd/mkosi@9b7d87a1707e39a42cfb54dce5cf745ef7b99a7e # main
 
       - name: Install just
+        if: steps.candidate.outputs.digest == ''
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3
 
       - name: Validate repository inputs
+        if: steps.candidate.outputs.digest == ''
         run: |
           set -euo pipefail
           just --fmt --check
@@ -73,9 +86,11 @@ jobs:
           git diff --check
 
       - name: Assemble source tree
+        if: steps.candidate.outputs.digest == ''
         run: just prepare
 
       - name: Render mkosi configuration
+        if: steps.candidate.outputs.digest == ''
         run: |
           if [[ "${BUILD_VARIANT}" == camera ]]; then
             just cat-config-camera
@@ -84,6 +99,7 @@ jobs:
           fi
 
       - name: Build image
+        if: steps.candidate.outputs.digest == ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -94,27 +110,52 @@ jobs:
           fi
 
       - name: Load image
+        if: steps.candidate.outputs.digest == ''
         run: just load
 
       - name: Rechunk image
+        if: steps.candidate.outputs.digest == ''
         run: just rechunk
 
       - name: Assert image contents
+        if: steps.candidate.outputs.digest == ''
         run: just inspect
 
       - name: Lint bootc image
+        if: steps.candidate.outputs.digest == ''
         run: just lint
 
       - name: Login to GHCR
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        id: login
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "${GITHUB_TOKEN}" | podman login --username "${GITHUB_ACTOR}" --password-stdin ghcr.io
+
+      - name: Stage tested PR image
+        if: github.event_name == 'pull_request' && steps.login.outcome == 'success'
+        run: |
+          set -euo pipefail
+          target="${IMAGE_REPOSITORY}:pr-${{ github.event.number }}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          podman push --retry 3 --compression-format=zstd --digestfile="$RUNNER_TEMP/digest" \
+            "$IMAGE_FULL" "docker://$target"
+          git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree"
+
+      - name: Record tested tree and digest
+        if: github.event_name == 'pull_request' && steps.login.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: candidate-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/tree
+            ${{ runner.temp }}/digest
 
       - name: Push signed image
         id: publish
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
+          CANDIDATE: ${{ steps.candidate.outputs.digest }}
           SIGNING_PRIVATE_KEY: ${{ secrets.SIGNING_PRIVATE_KEY }}
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
@@ -144,15 +185,22 @@ jobs:
 
           for tag in "${tags[@]}"; do
             target="${IMAGE_REPOSITORY}:${tag}"
-            podman tag "${IMAGE_FULL}" "${target}"
-            rm -f -- "${digest_file}"
-            podman push \
-              --retry 3 \
-              --compression-format=zstd \
-              --digestfile="${digest_file}" \
-              --sign-by-sigstore-private-key="${private_key}" \
-              --sign-passphrase-file="${passphrase}" \
-              "${target}" "docker://${target}"
+            if [[ -n "$CANDIDATE" ]]; then
+              skopeo copy --retry-times 3 --preserve-digests --remove-signatures \
+                --sign-by-sigstore-private-key="$private_key" --sign-passphrase-file="$passphrase" \
+                --digestfile="$digest_file" "docker://${IMAGE_REPOSITORY}@$CANDIDATE" "docker://$target"
+              test "$(<"$digest_file")" = "$CANDIDATE"
+            else
+              podman tag "${IMAGE_FULL}" "${target}"
+              rm -f -- "${digest_file}"
+              podman push \
+                --retry 3 \
+                --compression-format=zstd \
+                --digestfile="${digest_file}" \
+                --sign-by-sigstore-private-key="${private_key}" \
+                --sign-passphrase-file="${passphrase}" \
+                "${target}" "docker://${target}"
+            fi
             if [[ "${tag}" == latest || "${tag}" == x9-next || "${tag}" == camera ]]; then
               printf 'digest=%s\n' "$(<"${digest_file}")" >>"${GITHUB_OUTPUT}"
               printf 'tag=%s\n' "${tag}" >>"${GITHUB_OUTPUT}"

@@ -23,9 +23,9 @@ mkdir -p "${staged}"
 rsync -a --delete --exclude='.git' "${upstream}/" "${staged}/"
 rsync -a "${overlay}/" "${staged}/"
 
-if [[ ${BUILD_VARIANT:-stable} == x9-next ]]; then
+if [[ ${BUILD_VARIANT:-stable} == stable || ${BUILD_VARIANT:-stable} == x9-next ]]; then
     profile="$staged/mkosi.profiles/x9-camera-experimental"
-    # Only remove the staged copy. Re-running prepare restores the stable payload.
+    # Keep the loose firmware in the source overlay for the camera variant.
     unlink "$profile/mkosi.extra/usr/lib/firmware/intel/ipu/ipu7ptl_fw.bin"
     printf '\n[Content]\nPackages=intel-vsc-firmware xz\n' >>"$profile/mkosi.conf"
     touch "$profile/mkosi.extra/usr/lib/zirconium-x9/features/x9-next"
