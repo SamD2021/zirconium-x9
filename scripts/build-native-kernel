@@ -12,6 +12,14 @@ context="$repo/.build/native-kernel/context"
 [[ -f $X9_CAMERA_MODULE_SIGNING_CERT ]]
 [[ -d $repo/.build/native-kernel/src/v4l2loopback ]]
 
+cert_der=$(mktemp)
+trap 'rm -f "$cert_der"' EXIT
+if ! openssl x509 -inform DER -in "$X9_CAMERA_MODULE_SIGNING_CERT" \
+        -outform DER -out "$cert_der" 2>/dev/null; then
+    openssl x509 -in "$X9_CAMERA_MODULE_SIGNING_CERT" \
+        -outform DER -out "$cert_der"
+fi
+
 rm -rf "$context"
 mkdir -p "$context/build" "$context/runtime"
 cp "$repo/native-kernel/Containerfile" "$repo/native-kernel/replace" \
@@ -31,6 +39,6 @@ podman build \
     --build-arg "KVER=$kver" \
     --build-arg "IMAGE_VERSION=$version" \
     --secret "id=x9key,src=$X9_CAMERA_MODULE_SIGNING_KEY" \
-    --secret "id=x9cert,src=$X9_CAMERA_MODULE_SIGNING_CERT" \
+    --secret "id=x9cert,src=$cert_der" \
     -t "$image" \
     "$context"
