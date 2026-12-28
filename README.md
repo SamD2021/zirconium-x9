@@ -23,6 +23,12 @@ terminal launches. A system-sleep hook also closes fprintd before hardware
 suspend and starts it from a clean device session after resume, avoiding stale
 fingerprint claims when DMS activates authentication while the lid is closing.
 
+## Local Lenovo sensor hub firmware
+
+The signed stable image supports a host-local Intel ISH file for the 21VV
+X9-15p. No separate image, system extension or local initramfs rebuild is
+needed. See [installation, rollback and display testing](REFRESH.md#private-firmware).
+
 ## Local commands
 
 ```bash

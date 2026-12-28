@@ -115,6 +115,21 @@ podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
     test -f /usr/lib/ostree/prepare-root.conf
     test -n "$(find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d -print -quit)"
     test -n "$(find /usr/lib/modules -name initramfs.img -type f -print -quit)"
+    ish=ish_ptl_53c4ffad_126d57fb.bin
+    mapping=/usr/lib/firmware/intel/ish/$ish
+    test ! -e "/etc/zirconium-x9/$ish"
+    if [[ $(readlink "$mapping" || :) == "/etc/zirconium-x9/$ish" ]]; then
+        for initrd in /usr/lib/modules/*/initramfs.img; do
+            test -n "$(find "${initrd%/*}/kernel" -name "intel-ish-ipc.ko*" -print -quit)"
+            listing=$(lsinitrd "$initrd")
+            if grep -Eq "intel[-_]ish[-_]ipc[.]ko|$ish" <<<"$listing"; then
+                echo "ISH must load after switch-root" >&2
+                exit 1
+            fi
+        done
+    else
+        [[ -s $mapping || -s $mapping.xz || -s $mapping.zst ]]
+    fi
     jq -e '\''
       .transports.docker["ghcr.io/zirconium-dev"] and
       .transports.docker["ghcr.io/samd2021/zirconium-x9"][0].type == "sigstoreSigned" and
