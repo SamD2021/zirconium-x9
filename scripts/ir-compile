@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build only the sensor and its regulator provider. No signing key in this step.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+rpm_dir=$(realpath "${1:?RPM directory}")
+out=$(realpath -m "${2:?new output directory}")
+kver=$(<"$repo/ir/kernel-release")
+version=${kver%%-*}
+(cd "$repo/ir"; sha256sum --strict -c SHA256SUMS)
+(cd "$rpm_dir"; sha256sum --strict -c "$repo/ir/RPMS"
+ rpmkeys --checksig "kernel-${kver%.x86_64}.src.rpm" "kernel-devel-$kver.rpm")
+mkdir -m700 "$out"
+cd "$out"
+rpm2cpio "$rpm_dir/kernel-devel-$kver.rpm" | cpio -idm --quiet
+headers="$out/usr/src/kernels/$kver"
+test "$(<"$headers/include/config/kernel.release")" = "$kver"
+rpm2cpio "$rpm_dir/kernel-${kver%.x86_64}.src.rpm" |
+    cpio -idm --quiet "./linux-$version.tar.xz" './patch-*-redhat.patch'
+# The Fedora delta adds TBE20A1 to the stock bridge; neither rebuilt
+# module is touched. Refuse to silently lose future Fedora changes.
+delta=patch-${version%.*}-redhat.patch
+grep -Fq '+	IPU_SENSOR_CONFIG("TBE20A1", 1, 402000000),' "$delta"
+if grep -E '^diff --git a/drivers/(media/i2c/vd55g1|platform/x86/intel/int3472/)' "$delta"; then
+    echo "Review Fedora module changes before refreshing the pin" >&2
+    exit 1
+fi
+tar -xJf "linux-$version.tar.xz" --strip-components=1 \
+    "linux-$version/drivers/media/i2c/vd55g1.c" \
+    "linux-$version/drivers/platform/x86/intel/int3472" \
+    "linux-$version/drivers/media/v4l2-core/v4l2-fwnode.c"
+for patchfile in "$repo"/ir/patches/*.patch; do
+    patch --batch --forward --fuzz=0 -p1 <"$patchfile"
+done
+grep -q v4l2_subdev_get_privacy_led drivers/media/v4l2-core/v4l2-fwnode.c
+grep -q 'v4l2_async_register_subdev_sensor(' drivers/media/i2c/vd55g1.c
+cat >Kbuild <<'KBUILD'
+obj-m := vd55g1.o intel_skl_int3472_discrete.o
+vd55g1-y := drivers/media/i2c/vd55g1.o
+intel_skl_int3472_discrete-y := $(addprefix drivers/platform/x86/intel/int3472/,discrete.o discrete_quirks.o clk_and_regulator.o led.o)
+KBUILD
+make -C "$headers" M="$out" -j4 modules
+for module in vd55g1 intel_skl_int3472_discrete; do
+    [[ $(modinfo -F vermagic "./$module.ko") == "$kver "* ]]
+done
+modinfo -F alias ./vd55g1.ko | grep -F 'TBE20A1'
+nm -u vd55g1.ko | grep -w __v4l2_async_register_subdev_sensor

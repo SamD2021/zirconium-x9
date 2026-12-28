@@ -79,3 +79,7 @@ runs, and manual runs build fresh images.
 
 The stable image is published as `ghcr.io/samd2021/zirconium-x9:latest` after
 the complete build, rechunk, assertion, lint, and signing pipeline succeeds.
+
+## Infrared camera
+
+See the [X9 infrared lab](ir/README.md) for the isolated x9-next build, non-streaming diagnostics and rollback.

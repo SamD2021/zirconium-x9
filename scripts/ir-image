@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# No registry push, key enrollment, or host deployment.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+build=$(realpath "${1:?signed build directory}")
+kver=$(<ir/kernel-release)
+cert="${XDG_DATA_HOME:-$HOME/.local/share}/zirconium-x9/ir-mok/cert.der"
+export IR_CERT_SERIAL=$(openssl x509 -inform DER -in "$cert" -noout -serial | cut -d= -f2)
+test -n "$IR_CERT_SERIAL"
+image=localhost/x9-ir:pending
+case ${2:-signed} in
+    signed)
+        repo=ghcr.io/samd2021/zirconium-x9
+        digest=$(skopeo inspect --format '{{.Digest}}' "docker://$repo:x9-next")
+        [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+        base="$repo@$digest"
+        scripts/verify-published-image "$base"
+        podman pull "$base"
+        ;;
+    rehearsal)
+        base=localhost/x9-ir:base
+        image=localhost/x9-ir:rehearsal
+        ;;
+    *) exit 2 ;;
+esac
+BUILD_VARIANT=x9-next scripts/assert-image "$base"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cp ir/{Containerfile,90-x9-ir.conf} "$tmp/"
+for mod in vd55g1 intel_skl_int3472_discrete; do
+    file="$build/signed/$kver/extra/zirconium-x9/$mod.ko"
+    [[ $(modinfo -F sig_key "$file" | tr -d :) == "$IR_CERT_SERIAL" ]]
+    install -m644 "$file" "$tmp/"
+done
+ir/verify-signature "$cert" "$tmp"/*.ko
+podman build --network=none --pull=never --build-arg BASE="$base" --build-arg KVER="$kver" \
+    --build-arg SERIAL="$IR_CERT_SERIAL" -t "$image" "$tmp"
+just --justfile upstream/zirconium/Justfile --working-directory upstream/zirconium rechunk "$image"
+BUILD_VARIANT=ir-local scripts/assert-image "$image"
+podman run --rm --network=none --entrypoint bootc "$image" container lint
+if [[ $image == localhost/x9-ir:pending ]]; then
+    dir="${XDG_DATA_HOME:-$HOME/.local/share}/zirconium-x9/ir-$(date +%s)"
+    mkdir -m700 "$dir"
+    skopeo copy "containers-storage:$image" "oci:$dir"
+    skopeo inspect --format '{{.Digest}}' "oci:$dir"
+    echo "Private OCI: $dir"
+fi
