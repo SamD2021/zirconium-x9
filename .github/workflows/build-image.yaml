@@ -70,7 +70,11 @@ jobs:
 
       - name: Install RPM tooling
         if: steps.candidate.outputs.digest == ''
-        run: command -v rpm2cpio >/dev/null || (sudo apt-get update && sudo apt-get install -y rpm)
+        run: |
+          if ! command -v rpm2cpio >/dev/null || ! command -v cpio >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y rpm cpio
+          fi
 
       - name: Validate repository inputs
         if: steps.candidate.outputs.digest == ''
