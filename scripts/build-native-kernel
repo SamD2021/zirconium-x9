@@ -8,16 +8,27 @@ context="$repo/.build/native-kernel/context"
 
 : "${X9_CAMERA_MODULE_SIGNING_KEY:?set X9_CAMERA_MODULE_SIGNING_KEY}"
 : "${X9_CAMERA_MODULE_SIGNING_CERT:?set X9_CAMERA_MODULE_SIGNING_CERT}"
-[[ -f $X9_CAMERA_MODULE_SIGNING_KEY ]]
-[[ -f $X9_CAMERA_MODULE_SIGNING_CERT ]]
 [[ -d $repo/.build/native-kernel/src/v4l2loopback ]]
 
+key_file=$X9_CAMERA_MODULE_SIGNING_KEY
+cert_file=$X9_CAMERA_MODULE_SIGNING_CERT
+tmp_key=
+tmp_cert=
+if [[ ! -f $key_file ]]; then
+    tmp_key=$(mktemp)
+    printf '%s\n' "$X9_CAMERA_MODULE_SIGNING_KEY" >"$tmp_key"
+    key_file=$tmp_key
+fi
+if [[ ! -f $cert_file ]]; then
+    tmp_cert=$(mktemp)
+    printf '%s\n' "$X9_CAMERA_MODULE_SIGNING_CERT" >"$tmp_cert"
+    cert_file=$tmp_cert
+fi
 cert_der=$(mktemp)
-trap 'rm -f "$cert_der"' EXIT
-if ! openssl x509 -inform DER -in "$X9_CAMERA_MODULE_SIGNING_CERT" \
+trap 'rm -f "$cert_der" ${tmp_key:+"$tmp_key"} ${tmp_cert:+"$tmp_cert"}' EXIT
+if ! openssl x509 -inform DER -in "$cert_file" \
         -outform DER -out "$cert_der" 2>/dev/null; then
-    openssl x509 -in "$X9_CAMERA_MODULE_SIGNING_CERT" \
-        -outform DER -out "$cert_der"
+    openssl x509 -in "$cert_file" -outform DER -out "$cert_der"
 fi
 
 rm -rf "$context"
@@ -38,7 +49,7 @@ podman build \
     --build-arg "BASE=$image" \
     --build-arg "KVER=$kver" \
     --build-arg "IMAGE_VERSION=$version" \
-    --secret "id=x9key,src=$X9_CAMERA_MODULE_SIGNING_KEY" \
+    --secret "id=x9key,src=$key_file" \
     --secret "id=x9cert,src=$cert_der" \
     -t "$image" \
     "$context"
