@@ -73,7 +73,11 @@ jobs:
         run: |
           set -euo pipefail
           just --fmt --check
-          bash -n scripts/prepare scripts/prepare-release scripts/personal scripts/clean scripts/assert-image scripts/verify-published-image scripts/verify-1password-key
+          for script in scripts/{prepare,prepare-release,personal,clean,assert-image,verify-published-image,verify-1password-key,ir-*} ir/verify-image; do
+            bash -n "$script"
+          done
+          python3 -B ir/test.py
+          (cd ir && sha256sum --strict -c SHA256SUMS)
           scripts/verify-1password-key
           bash -n overlay/mkosi.profiles/x9/mkosi.postinst.chroot
           bash -n overlay/mkosi.profiles/x9/mkosi.extra/usr/lib/systemd/system-sleep/zirconium-x9-fprintd
@@ -133,22 +137,24 @@ jobs:
         run: printf '%s' "${GITHUB_TOKEN}" | podman login --username "${GITHUB_ACTOR}" --password-stdin ghcr.io
 
       - name: Stage tested PR image
-        if: github.event_name == 'pull_request' && steps.login.outcome == 'success'
+        if: github.event_name == 'pull_request' && env.BUILD_VARIANT == 'stable' && steps.login.outcome == 'success'
         run: |
           set -euo pipefail
           target="${IMAGE_REPOSITORY}:pr-${{ github.event.number }}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           podman push --retry 3 --compression-format=zstd --digestfile="$RUNNER_TEMP/digest" \
             "$IMAGE_FULL" "docker://$target"
           git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree"
+          echo "$BUILD_VARIANT" > "$RUNNER_TEMP/variant"
 
       - name: Record tested tree and digest
-        if: github.event_name == 'pull_request' && steps.login.outcome == 'success'
+        if: github.event_name == 'pull_request' && env.BUILD_VARIANT == 'stable' && steps.login.outcome == 'success'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: candidate-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/tree
+            ${{ runner.temp }}/variant
             ${{ runner.temp }}/digest
 
       - name: Push signed image

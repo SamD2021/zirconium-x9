@@ -1,0 +1,88 @@
+#!/usr/bin/python3
+"""Read-only X9 IR bring-up report. Never open a capture node."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+
+
+def run(*args):
+    try:
+        return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL,
+                                       timeout=12, env=dict(os.environ, LC_ALL="C")).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def read(path):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return None
+
+
+def driver(device):
+    link = device / "driver"
+    return link.resolve().name if link.is_symlink() else None
+
+
+def sensor(acpi, led, name, graph, errors):
+    node = acpi / "physical_node"
+    bound = driver(node)
+    hid = acpi.name.split(":")[0]
+    failed = any(name in line.lower() or hid in line for line in errors)
+    state = ("missing" if not acpi.exists() or read(acpi / "status") == "0"
+             else "bound" if bound == name
+             else "failed" if failed else "unbound")
+    return dict(acpi=acpi.name, driver=bound, state=state,
+                modalias=read(node / "modalias"), privacy_led=led.exists(),
+                led_brightness=read(led / "brightness"),
+                runtime=read(node / "power/runtime_status"),
+                entity=any(re.search(r"entity \d+: " + name + r"\b", x) for x in graph),
+                linked=any(f'<- "{name} ' in x and "ENABLED" in x for x in graph))
+
+
+def report():
+    pci = Path("/sys/bus/pci/devices/0000:00:05.0")
+    before = read(pci / "power/runtime_status")
+    graph = []
+    for path in Path("/dev").glob("media[0-9]*"):
+        topology = run("media-ctl", "-d", str(path), "-p")
+        if topology and re.search(r"driver\s+intel-ipu[67]", topology):
+            graph.extend(x.strip() for x in topology.splitlines()
+                         if re.search("imx471|vd55g1|CSI2.*pad", x, re.I))
+    logs = run("journalctl", "-b", "-k", "--no-pager", "-o", "cat",
+               "-g", "(?i)vd55g1|TBE20A[01]|imx471|intel.ipu|int3472|i2c.designware|csi-?2")
+    errors = [x for x in (logs or "").splitlines()
+              if re.search("error|fail|timeout|timed out|arbitration|defer|regulator", x, re.I)]
+    mods = {}
+    for name in ("vd55g1", "intel_skl_int3472_discrete", "imx471", "ipu_bridge"):
+        mods[name] = {key: run("modinfo", "-F", key, name)
+                      for key in ("filename", "alias", "signer", "sig_key", "vermagic")}
+    sensors = {}
+    for hid, name in (("TBE20A0", "imx471"), ("TBE20A1", "vd55g1")):
+        sensors[name] = sensor(Path("/sys/bus/acpi/devices", hid + ":00"),
+                               Path("/sys/class/leds", hid + "_00::privacy_led"),
+                               name, graph, errors)
+    return dict(kernel=platform.release(), secure_boot=run("mokutil", "--sb-state"),
+                lockdown=read("/sys/kernel/security/lockdown"), ipu=driver(pci),
+                ipu_runtime_before=before, ipu_runtime_after=read(pci / "power/runtime_status"),
+                sensors=sensors, graph=graph, modules=mods, errors=errors,
+                kernel_log_available=logs is not None)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("device", choices=["camera"])
+    parser.add_argument("command", choices=["ir-status"])
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    data = report()
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        for key, value in data.items():
+            print(f"{key}: {value}")

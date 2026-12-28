@@ -1,0 +1,12 @@
+ARG BASE
+FROM ${BASE}
+ARG KVER
+ARG SERIAL
+COPY vd55g1.ko intel_skl_int3472_discrete.ko /usr/lib/modules/${KVER}/extra/zirconium-x9/
+COPY 90-x9-ir.conf /usr/lib/depmod.d/90-x9-ir.conf
+RUN set -eu; test "$(cat /usr/lib/zirconium-x9/features/ir-lab)" = "$KVER"; \
+    test -n "$SERIAL"; depmod -a "$KVER"; \
+    mkdir -p /var/roothome; \
+    dracut --force --no-hostonly --add-drivers 'vd55g1 intel_skl_int3472_discrete' \
+      "/usr/lib/modules/$KVER/initramfs.img" --kver "$KVER"; \
+    rmdir /var/roothome; bootc container lint

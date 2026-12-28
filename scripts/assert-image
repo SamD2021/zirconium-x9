@@ -4,6 +4,10 @@ set -euo pipefail
 image="${1:-localhost/zirconium-x9:latest}"
 
 podman image exists "${image}"
+repo=$(cd "$(dirname "$0")/.." && pwd)
+podman run --rm -i --network=none --entrypoint=/usr/bin/bash "$image" \
+    -s -- "${BUILD_VARIANT:-stable}" "$(<"$repo/ir/kernel-release")" "${IR_CERT_SERIAL:-}" \
+    <"$repo/ir/verify-image"
 
 podman image inspect "$image" | jq -e '
     .[0].Config.Labels |

@@ -27,6 +27,7 @@ read -r id number <<<"$run"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 gh run download "$id" --repo "$GITHUB_REPOSITORY" --name "candidate-$number" --dir "$dir"
+[[ $(<"$dir/variant") == stable ]] || exit 1
 if [[ "$(<"$dir/tree")" != "$tree" ]]; then
     echo "Merged tree differs from PR build $id. Refusing promotion." >&2
     exit 1

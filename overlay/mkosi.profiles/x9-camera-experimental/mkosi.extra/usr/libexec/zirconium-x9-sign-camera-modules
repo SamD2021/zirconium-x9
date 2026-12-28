@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-module_root=/usr/lib/modules
+module_root=${X9_MODULE_ROOT:-/usr/lib/modules}
 mapfile -d '' modules < <(
     find "${module_root}" -type f -path '*/extra/zirconium-x9/*.ko' -print0
 )
@@ -18,7 +18,7 @@ test -f "${X9_CAMERA_MODULE_SIGNING_CERT}"
 for module in "${modules[@]}"; do
     relative="${module#"${module_root}/"}"
     kernel_version="${relative%%/*}"
-    sign_file="/usr/src/kernels/${kernel_version}/scripts/sign-file"
+    sign_file="${X9_KERNEL_HEADERS:-/usr/src/kernels}/${kernel_version}/scripts/sign-file"
     test -x "${sign_file}"
     "${sign_file}" sha256 \
         "${X9_CAMERA_MODULE_SIGNING_KEY}" \

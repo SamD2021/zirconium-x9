@@ -1,0 +1,26 @@
+#!/usr/bin/python3
+"""Verify Linux's appended PKCS#7 signature against the local public MOK."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+magic = b"~Module signature appended~\n"
+with tempfile.TemporaryDirectory() as temp:
+    cert = Path(temp, "public.pem")
+    data = Path(temp, "module")
+    subprocess.run(["openssl", "x509", "-inform", "der", "-in", sys.argv[1],
+                    "-out", cert], check=True)
+    for path in sys.argv[2:]:
+        blob = Path(path).read_bytes()
+        if not blob.endswith(magic):
+            raise SystemExit(f"{path}: no module signature")
+        trailer = len(blob) - len(magic) - 12
+        size = int.from_bytes(blob[trailer + 8:trailer + 12], "big")
+        if not 0 < size < trailer:
+            raise SystemExit(f"{path}: invalid signature length")
+        data.write_bytes(blob[:trailer - size])
+        # Trust only the supplied cert. Kernel module signatures omit the cert.
+        subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER",
+                        "-nointern", "-noverify", "-certfile", cert, "-content", data,
+                        "-out", "/dev/null"], input=blob[trailer - size:trailer], check=True)

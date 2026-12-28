@@ -1,0 +1,12 @@
+Subject: [X9] media: vd55g1: use sensor registration for V4L2 privacy LED
+Origin: local change for Fedora 7.3.11, following the v2 cover letter
+Link: https://lore.kernel.org/linux-media/20260929092700.1776966-1-koreev.r@gmail.com/
+
+--- a/drivers/media/i2c/vd55g1.c
++++ b/drivers/media/i2c/vd55g1.c
+@@ -2045,4 +2045,4 @@
+-	ret = v4l2_async_register_subdev(&sensor->sd);
++	ret = v4l2_async_register_subdev_sensor(&sensor->sd);
+ 	if (ret) {
+ 		dev_err(dev, "async subdev register failed %d\n", ret);
+ 		goto err_subdev;

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Run in the image after rechunking.
+set -euo pipefail
+mode=${1:?image variant}
+release=${2:?expected kernel}
+marker=/usr/lib/zirconium-x9/features/ir-lab
+case $mode in
+    stable|camera) test ! -e "$marker"; test ! -e /usr/bin/x9 ;;
+    x9-next|ir-local)
+        test "$(<"$marker")" = "$release"
+        test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)" = "$release"
+        /usr/bin/x9 camera ir-status --help >/dev/null
+        ;;
+    *) exit 2 ;;
+esac
+if [[ $mode != ir-local ]]; then
+    test ! -e /usr/lib/depmod.d/90-x9-ir.conf
+    test -z "$(find /usr/lib/modules -path '*/extra/zirconium-x9/*.ko*' -print -quit)"
+    exit 0
+fi
+
+base=/usr/lib/modules/$release
+initrd=$base/initramfs.img
+listing=$(lsinitrd "$initrd")
+for module in vd55g1 intel_skl_int3472_discrete; do
+    path="$base/extra/zirconium-x9/$module.ko"
+    [[ $(realpath "$(modinfo -k "$release" -n "$module")") == "$path" ]]
+    [[ $(modinfo -F vermagic "$path") == "$release "* ]]
+    [[ $(modinfo -F signer "$path") == 'Zirconium X9 local camera modules' ]]
+    [[ $(modinfo -F sig_key "$path" | tr -d :) == "${3:?certificate serial}" ]]
+    lsinitrd -f "${path#/}" "$initrd" | cmp - "$path"
+    if grep -Eq "/kernel/.*/${module}\.ko" <<<"$listing"; then
+        echo "Stale kernel copy of $module in initramfs" >&2
+        exit 1
+    fi
+done
+modprobe -S "$release" -R 'acpi:TBE20A1:TBE20A1:' | grep -Fx vd55g1

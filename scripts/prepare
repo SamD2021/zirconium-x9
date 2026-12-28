@@ -30,3 +30,16 @@ if [[ ${BUILD_VARIANT:-stable} == stable || ${BUILD_VARIANT:-stable} == x9-next 
     printf '\n[Content]\nPackages=intel-vsc-firmware xz\n' >>"$profile/mkosi.conf"
     touch "$profile/mkosi.extra/usr/lib/zirconium-x9/features/x9-next"
 fi
+
+# x9-next also names the Fedora camera firmware marker in stable.
+# Only the explicit workflow variant may opt into the IR lab.
+if [[ ${BUILD_VARIANT:-stable} == x9-next ]]; then
+    lib="$profile/mkosi.extra/usr/lib/zirconium-x9"
+    kver=$(<"$repo_root/ir/kernel-release")
+    install -m644 "$repo_root/ir/kernel-release" "$lib/features/ir-lab"
+    install -Dm755 "$repo_root/scripts/x9" "$profile/mkosi.extra/usr/bin/x9"
+    printf '\n[Content]\nPackages=python3 mokutil\n' >>"$profile/mkosi.conf"
+    for pkg in kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra; do
+        printf 'Packages=%s-%s\n' "$pkg" "$kver" >>"$profile/mkosi.conf"
+    done
+fi
