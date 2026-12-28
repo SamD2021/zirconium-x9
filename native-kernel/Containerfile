@@ -13,7 +13,9 @@ RUN if command -v dnf5 >/dev/null; then \
     fi
 
 COPY build/ /tmp/rpms/
-RUN rpm -Uvh --nodeps --noscripts --notriggers /tmp/rpms/*.x86_64.rpm
+COPY f46.asc /tmp/f46.asc
+RUN rpmkeys --import /tmp/f46.asc && \
+    rpm -Uvh --nodeps --noscripts --notriggers /tmp/rpms/*.x86_64.rpm
 
 COPY 05-privacy.patch /tmp/05-privacy.patch
 WORKDIR /tmp/src
