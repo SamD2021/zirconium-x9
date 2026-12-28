@@ -14,13 +14,37 @@ reconnect it. Keep password fallback available. No key enrollment changes are ne
 
 ## Private firmware
 
-The local script scripts/personal accepts latest or x9-next (default).
-It requires Podman, Skopeo, curl, innoextract, flock and the repository public key.
-It checks the signed remote digest, then builds localhost/x9-personal locally.
-Only use this with permission to use the Lenovo driver on your device.
-[Lenovo metadata](https://download.lenovo.com/pccbbs/mobiles/n4qhi16w_v2_2_.xml)
-identifies the installer. The Lenovo/FwImage version 5.8.1.7779 differs from
-the Intel copy. The script checks both installer and payload SHA-256.
-The extracted binary stays in the user cache. Never push the local derivative.
-The derivative is unsigned. Local bootc transport, initramfs inclusion and
-the machine-specific ISH lookup still require validation before deployment.
+On the 21VV X9-15p, run these from the checkout as your normal user if you
+have permission to use the Lenovo package on this device. The first command
+uses the cached payload if available. Otherwise it needs curl and innoextract
+to fetch and extract the [Lenovo package](https://download.lenovo.com/pccbbs/mobiles/n4qhi16w_v2_2_.xml).
+Both the installer and the Lenovo/FwImage 5.8.1.7779 payload have pinned
+SHA-256 checksums. The second command uses sudo for the local copy.
+
+```bash
+scripts/personal --check
+scripts/personal --install
+```
+
+Stay on the signed latest channel. Fully reboot into a build containing this
+change. A soft reboot keeps the running kernel and its loaded drivers.
+Check the order and the filename with
+
+```bash
+journalctl -b -o short-monotonic -g 'Switching root|intel_ish_ipc|ISH loader|ishtp'
+ls /sys/bus/ishtp/devices/
+```
+
+Expect the ISH request after switch-root, the SKU-specific filename
+`ish_ptl_53c4ffad_126d57fb.bin` and no loader errors. Check again after
+suspend and resume. If the generic file still loads, check the symlink,
+the cached hash and SELinux denials. Hardware validation is pending.
+
+The image omits only intel_ish_ipc from dracut so real-root udev probes it
+when /etc is available. A normal system extension would arrive after the
+original initrd probe. A symlink in the image points at the persistent
+host file. Without that file the driver can still try its generic fallback.
+When the distribution supplies this SKU, the build skips both changes.
+
+To undo the local installation, delete only
+`/etc/zirconium-x9/ish_ptl_53c4ffad_126d57fb.bin` and fully reboot.
