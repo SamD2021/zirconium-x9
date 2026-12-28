@@ -8,11 +8,17 @@ and signs the two out-of-tree camera modules against that exact kernel.
 
 - `kernel-release` is the expected `kernel-core` release.
 - `RPMS` lists SHA-256, filename, and URL for every RPM. The URLs point at
-  Koji's Fedora-signed tree, not the unsigned Koji artifact tree.
+  Koji's Fedora-signed tree, not the unsigned Koji artifact tree. The F46
+  binutils RPM is builder-only; it supplies the `libopcodes` needed by the
+  kernel's `objtool`.
 - `f46.asc` is the Fedora 46 package-signing key.
 - `../relay/v4l2loopback.source` pins the loopback source tag, URL, and
   SHA-256.
 - `../ir/patches/05-privacy.patch` is the VD55G1 privacy-LED registration fix.
+
+The CI certificate secret may be PEM or DER. `scripts/build-native-kernel`
+normalizes it to DER before passing it to the build, so the image always
+contains `cert.der`.
 
 ## Build
 

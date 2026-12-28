@@ -20,5 +20,7 @@ mkdir -p /var/roothome
 dracut --force --no-hostonly --add-drivers 'vd55g1 v4l2loopback' \
     "/usr/lib/modules/$k/initramfs.img" --kver "$k"
 rmdir /var/roothome
-/usr/libexec/zirconium-x9-verify-native-kernel
+echo '=== native kernel verification ==='
+bash -x /usr/libexec/zirconium-x9-verify-native-kernel
+echo '=== bootc lint ==='
 bootc container lint
