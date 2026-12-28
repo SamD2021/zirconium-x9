@@ -123,11 +123,16 @@ jobs:
         run: just load
 
       - name: Apply native 7.4 kernel and signed camera modules
-        if: steps.candidate.outputs.digest == '' && env.BUILD_VARIANT != 'x9-next'
+        if: steps.candidate.outputs.digest == ''
         env:
           X9_CAMERA_MODULE_SIGNING_KEY: ${{ secrets.X9_CAMERA_MODULE_SIGNING_KEY }}
           X9_CAMERA_MODULE_SIGNING_CERT: ${{ secrets.X9_CAMERA_MODULE_SIGNING_CERT }}
-        run: just build-native-kernel
+        run: |
+          if [[ "${BUILD_VARIANT}" == x9-next ]]; then
+            echo 'x9-next keeps its pinned IR-lab kernel'
+            exit 0
+          fi
+          just build-native-kernel
 
       - name: Rechunk image
         if: steps.candidate.outputs.digest == ''
