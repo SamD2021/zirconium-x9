@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+image=${1:?image reference}
+kver=$(<"$repo/native-kernel/kernel-release")
+context="$repo/.build/native-kernel/context"
+
+: "${X9_CAMERA_MODULE_SIGNING_KEY:?set X9_CAMERA_MODULE_SIGNING_KEY}"
+: "${X9_CAMERA_MODULE_SIGNING_CERT:?set X9_CAMERA_MODULE_SIGNING_CERT}"
+[[ -f $X9_CAMERA_MODULE_SIGNING_KEY ]]
+[[ -f $X9_CAMERA_MODULE_SIGNING_CERT ]]
+[[ -d $repo/.build/native-kernel/src/v4l2loopback ]]
+
+rm -rf "$context"
+mkdir -p "$context/build" "$context/runtime"
+cp "$repo/native-kernel/Containerfile" "$repo/native-kernel/replace" \
+    "$repo/native-kernel/verify-image" "$repo/native-kernel/f46.asc" "$context/"
+cp "$repo/ir/patches/05-privacy.patch" "$context/"
+cp -a "$repo/.build/native-kernel/src/v4l2loopback" "$context/v4l2loopback"
+cp "$repo"/.build/native-kernel/rpms/*.rpm "$context/build/"
+for package in kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra; do
+    cp "$repo/.build/native-kernel/rpms/$package-$kver.rpm" "$context/runtime/"
+done
+
+version="45.$(date -u +%Y%m%d%H%M%S).native74"
+podman build \
+    --pull=never \
+    --format docker \
+    --build-arg "BASE=$image" \
+    --build-arg "KVER=$kver" \
+    --build-arg "IMAGE_VERSION=$version" \
+    --secret "id=x9key,src=$X9_CAMERA_MODULE_SIGNING_KEY" \
+    --secret "id=x9cert,src=$X9_CAMERA_MODULE_SIGNING_CERT" \
+    -t "$image" \
+    "$context"

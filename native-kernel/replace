@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+k=${KVER:?}
+cd /tmp/rpms
+rpmkeys --import /tmp/f46.asc
+rpmkeys --checksig ./*.rpm
+rpm -Uvh --noscripts --notriggers ./*.rpm
+
+find /usr/lib/modules -mindepth 1 -maxdepth 1 -type d ! -name "$k" \
+    -exec rm -rf -- {} +
+test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)" = "$k"
+test "$(ls -d /usr/lib/modules/*/vmlinuz)" = "/usr/lib/modules/$k/vmlinuz"
+
+install -d /usr/lib/zirconium-x9/features
+printf '%s\n' "$k" >/usr/lib/zirconium-x9/features/native-kernel-7.4
+
+depmod -a "$k"
+mkdir -p /var/roothome
+dracut --force --no-hostonly --add-drivers 'vd55g1 v4l2loopback' \
+    "/usr/lib/modules/$k/initramfs.img" --kver "$k"
+rmdir /var/roothome
+/usr/libexec/zirconium-x9-verify-native-kernel
+bootc container lint

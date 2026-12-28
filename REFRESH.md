@@ -48,3 +48,20 @@ When the distribution supplies this SKU, the build skips both changes.
 
 To undo the local installation, delete only
 `/etc/zirconium-x9/ish_ptl_53c4ffad_126d57fb.bin` and fully reboot.
+
+## Native 7.4 camera and V4L2 relay
+
+The stable profile now uses the pinned Fedora 46 7.4.0-59 kernel on Fedora 45
+userspace. It includes signed VD55G1 privacy-LED and v4l2loopback modules. The
+modules are signed with the `Zirconium X9 local camera modules` certificate;
+enroll that certificate before booting the image. The private key stays in
+GitHub Actions secrets or the local IR MOK directory.
+
+The `v4l2-relayd` service publishes libcamera as `/dev/video50` with the label
+`Hardware ISP Camera`. Raw ISYS nodes are disabled in WirePlumber. The relay
+uses the `simple` libcamera pipeline so USB cameras are not captured.
+
+Validate a PR candidate with [VALIDATION.md](VALIDATION.md) before merging.
+Keep the previous deployment pinned until the candidate passes. The `x9-next`
+IR lab remains on its separate pinned 7.3.11 kernel and does not include the
+relay.

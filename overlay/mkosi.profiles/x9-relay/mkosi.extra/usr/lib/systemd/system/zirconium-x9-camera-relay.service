@@ -1,0 +1,27 @@
+[Unit]
+Description=Zirconium X9 camera relay
+After=modprobe@v4l2loopback.service systemd-logind.service
+Requires=modprobe@v4l2loopback.service
+
+[Service]
+Type=simple
+EnvironmentFile=/usr/lib/zirconium-x9/camera-relay.env
+ExecStart=/bin/sh -c 'DEVICE=$(grep -l -m1 -E "^${CARD_LABEL}$" /sys/devices/virtual/video4linux/*/name | cut -d/ -f6); exec /usr/bin/v4l2-relayd -i "${VIDEOSRC}" $${SPLASHSRC:+-s "${SPLASHSRC}"} -o "appsrc name=appsrc caps=video/x-raw,format=${FORMAT},width=${WIDTH},height=${HEIGHT},framerate=${FRAMERATE} ! videoconvert ! v4l2sink name=v4l2sink device=/dev/$${DEVICE} sync=false"'
+Restart=always
+RestartSec=2
+PrivateNetwork=yes
+PrivateTmp=yes
+InaccessibleDirectories=/home
+ReadOnlyDirectories=/etc /sys
+CapabilityBoundingSet=
+LimitNPROC=1
+DeviceAllow=char-drm
+DeviceAllow=char-media
+DeviceAllow=char-psys
+DeviceAllow=char-video4linux
+DeviceAllow=/dev/dma_heap/system rw
+DeviceAllow=/dev/udmabuf rw
+DevicePolicy=auto
+
+[Install]
+WantedBy=multi-user.target

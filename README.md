@@ -15,9 +15,10 @@ enabled with the main speakers and disabled during headphone switching. The
 ThinkPad Thunderbolt 4 Dock analog jack remains manually selectable but has a
 lower automatic WirePlumber priority than the built-in speakers, so connecting
 the dock does not steal audio output. The validated X9 camera payload is also
-included in the stable image; its Mesa
-llvmpipe workaround remains temporary until the Intel GPU synchronization bug
-is fixed. The official ChatGPT launcher selects Chromium's native Wayland
+included in the stable image. The image uses Fedora's native 7.4 unified
+`intel_ipu6` driver and a V4L2 relay so browsers and Electron applications see
+one normal camera. Its Mesa llvmpipe workaround remains temporary until the
+Intel GPU synchronization bug is fixed. The official ChatGPT launcher selects Chromium's native Wayland
 Ozone backend, including Wayland input-method support, for both desktop and
 terminal launches. A system-sleep hook also closes fprintd before hardware
 suspend and starts it from a clean device session after resume, avoiding stale
@@ -36,20 +37,38 @@ git submodule update --init --recursive
 just cat-config
 just build
 just load
+just build-native-kernel
 just rechunk
 just lint
 ```
 
-Stable builds follow Fedora 45 kernel updates, requiring kernel 7.2.14 or newer,
-a matching kernel package set, and the in-tree IPU7 and IMX471 camera modules.
+`just build-native-kernel` requires `X9_CAMERA_MODULE_SIGNING_KEY` and
+`X9_CAMERA_MODULE_SIGNING_CERT` in the environment. CI supplies them from
+repository secrets. For a local build, point them at the existing IR MOK
+material:
 
-Stable builds add pinned Intel IPU7 firmware, Fedora's in-tree IPU7/IMX471 and
-libcamera stack, experimental IMX471 SoftISP color tuning, and a verified
-roughly 33 fps low-light timing profile.
-It does not add an out-of-tree kernel module, proprietary camera HAL, or MOK
-material. `just build-camera` and the manually dispatched `camera` variant
-retain a distinct experimental image identity for focused camera validation,
-but contain the same camera payload as `latest`.
+```bash
+export X9_CAMERA_MODULE_SIGNING_KEY="$HOME/.local/share/zirconium-x9/ir-mok/key.pem"
+export X9_CAMERA_MODULE_SIGNING_CERT="$HOME/.local/share/zirconium-x9/ir-mok/cert.der"
+```
+
+Stable builds use a pinned Fedora 46 kernel package set (7.4.0-59.fc46) on the
+Fedora 45 userspace. The native `intel_ipu6` driver owns the IPU, with in-tree
+IMX471 and VD55G1 drivers, IPU bridge, and INT3472 support. The old staging
+`intel_ipu7` driver is not used.
+
+Stable builds add pinned Intel IPU7 firmware, the libcamera stack,
+experimental IMX471 SoftISP color tuning, and a verified roughly 33 fps
+low-light timing profile. They also include two locally built and signed
+out-of-tree modules:
+
+- `vd55g1`, with the sensor-specific privacy-LED registration fix.
+- `v4l2loopback`, which backs the V4L2 camera relay.
+
+Both are signed with the `Zirconium X9 local camera modules` key. Secure Boot
+requires that certificate to be enrolled through MOK. The private key is never
+included in the image. `just build-camera` and the manually dispatched
+`camera` variant contain the same native kernel and relay payload as `latest`.
 
 After booting an X9 image, verify the host stack with:
 
@@ -58,6 +77,17 @@ cam -l
 gst-launch-1.0 libcamerasrc gamma=2.4 contrast=1.25 saturation=1.45 \
   ! 'video/x-raw,width=1280,height=720,framerate=30/1' \
   ! videoconvert ! autovideosink
+```
+
+The `v4l2-relayd` service publishes the libcamera pipeline as
+`/dev/video50`, labelled `Hardware ISP Camera`. Raw ISYS capture nodes are
+hidden from WirePlumber, and the relay uses the `simple` libcamera pipeline so
+a USB webcam is not captured by mistake. Verify the relay with:
+
+```bash
+v4l2-ctl --list-devices
+v4l2-ctl -d /dev/video50 --stream-mmap --stream-count=300
+wpctl status
 ```
 
 Flatpak camera applications that bundle their own libcamera also bundle their
@@ -82,4 +112,30 @@ the complete build, rechunk, assertion, lint, and signing pipeline succeeds.
 
 ## Infrared camera
 
-See the [X9 infrared lab](ir/README.md) for the isolated x9-next build, non-streaming diagnostics and rollback.
+Stable includes the signed VD55G1 privacy-LED fix, so the IR indicator follows
+streaming. The IR illuminator is not enabled and no LM3643 driver is included.
+The private IR preview and cache-synchronization experiments remain outside
+the image. See the [X9 infrared lab](ir/README.md) for the isolated `x9-next`
+build, diagnostics, and rollback.
+
+## Secure Boot and camera modules
+
+The two out-of-tree camera modules are signed with the `Zirconium X9 local
+camera modules` certificate. Enroll it once before booting an image that
+contains them:
+
+```bash
+cert=/usr/share/zirconium-x9/module-signing/cert.der
+openssl x509 -inform DER -in "$cert" -noout -fingerprint -sha256
+sudo mokutil --import "$cert"
+```
+
+Confirm **Enroll MOK** in MokManager on the next reboot, then check:
+
+```bash
+mokutil --test-key /usr/share/zirconium-x9/module-signing/cert.der
+modinfo -F signer vd55g1 v4l2loopback
+```
+
+The private key is supplied to CI through `X9_CAMERA_MODULE_SIGNING_KEY` and
+is never included in the image.

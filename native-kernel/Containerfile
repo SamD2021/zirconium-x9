@@ -1,0 +1,75 @@
+ARG BASE
+FROM ${BASE} AS builder
+ARG KVER
+USER root
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN if command -v dnf5 >/dev/null; then \
+        dnf5 -y install --setopt=install_weak_deps=False \
+            gcc make patch cpio xz elfutils-libelf-devel bc bison flex perl openssl-devel; \
+    else \
+        dnf -y install --setopt=install_weak_deps=False \
+            gcc make patch cpio xz elfutils-libelf-devel bc bison flex perl openssl-devel; \
+    fi
+
+COPY build/ /tmp/rpms/
+RUN rpm -Uvh --nodeps --noscripts --notriggers /tmp/rpms/*.x86_64.rpm
+
+COPY 05-privacy.patch /tmp/05-privacy.patch
+WORKDIR /tmp/src
+RUN rpm2cpio /tmp/rpms/kernel-${KVER%.x86_64}.src.rpm | \
+        cpio -idm --quiet './linux-7.4.tar.xz' './patch-7.4-redhat.patch' && \
+    tar -xJf linux-7.4.tar.xz && \
+    cd linux-7.4 && \
+    if grep -E '^diff --git a/drivers/media/i2c/vd55g1' ../patch-7.4-redhat.patch; then \
+        echo 'Review Fedora VD55G1 changes before rebuilding' >&2; \
+        exit 1; \
+    fi && \
+    patch -p1 --fuzz=0 <../patch-7.4-redhat.patch && \
+    mkdir -p /tmp/vd55g1-build/drivers/media/i2c && \
+    cp drivers/media/i2c/vd55g1.c /tmp/vd55g1-build/drivers/media/i2c/ && \
+    cd /tmp/vd55g1-build && \
+    patch -p1 --fuzz=0 </tmp/05-privacy.patch && \
+    printf 'obj-m := vd55g1.o\nvd55g1-y := drivers/media/i2c/vd55g1.o\n' >Kbuild && \
+    grep -q 'v4l2_async_register_subdev_sensor(' drivers/media/i2c/vd55g1.c && \
+    make -C "/usr/src/kernels/${KVER}" M=/tmp/vd55g1-build modules
+
+COPY v4l2loopback/ /tmp/v4l2loopback/
+RUN make -C "/usr/src/kernels/${KVER}" M=/tmp/v4l2loopback modules
+
+RUN mkdir -p "/tmp/signed/${KVER}/extra/zirconium-x9" && \
+    install -m644 /tmp/vd55g1-build/vd55g1.ko \
+        "/tmp/signed/${KVER}/extra/zirconium-x9/vd55g1.ko" && \
+    install -m644 /tmp/v4l2loopback/v4l2loopback.ko \
+        "/tmp/signed/${KVER}/extra/zirconium-x9/v4l2loopback.ko"
+
+RUN --mount=type=secret,id=x9key --mount=type=secret,id=x9cert \
+    X9_MODULE_ROOT=/tmp/signed X9_KERNEL_HEADERS=/usr/src/kernels \
+    X9_CAMERA_MODULE_SIGNING_KEY=/run/secrets/x9key \
+    X9_CAMERA_MODULE_SIGNING_CERT=/run/secrets/x9cert \
+    /usr/libexec/zirconium-x9-sign-camera-modules && \
+    mkdir -p /tmp/signed-modules && \
+    cp /tmp/signed/${KVER}/extra/zirconium-x9/*.ko /tmp/signed-modules/ && \
+    cp /run/secrets/x9cert /tmp/signed-modules/cert.der
+
+FROM ${BASE}
+ARG KVER
+ARG IMAGE_VERSION
+USER root
+
+COPY runtime/ /tmp/rpms/
+COPY f46.asc /tmp/f46.asc
+COPY replace /tmp/replace
+COPY verify-image /usr/libexec/zirconium-x9-verify-native-kernel
+RUN mkdir -p "/usr/lib/modules/${KVER}/extra/zirconium-x9" \
+    /usr/share/zirconium-x9/module-signing
+COPY --from=builder /tmp/signed-modules/vd55g1.ko \
+    /tmp/signed-modules/v4l2loopback.ko \
+    /usr/lib/modules/${KVER}/extra/zirconium-x9/
+COPY --from=builder /tmp/signed-modules/cert.der \
+    /usr/share/zirconium-x9/module-signing/cert.der
+RUN chmod +x /tmp/replace /usr/libexec/zirconium-x9-verify-native-kernel && \
+    KVER="${KVER}" /tmp/replace
+
+LABEL org.opencontainers.image.title="Zirconium X9 native camera kernel" \
+      org.opencontainers.image.version="${IMAGE_VERSION}"

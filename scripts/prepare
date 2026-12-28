@@ -23,6 +23,10 @@ mkdir -p "${staged}"
 rsync -a --delete --exclude='.git' "${upstream}/" "${staged}/"
 rsync -a "${overlay}/" "${staged}/"
 
+if [[ ${BUILD_VARIANT:-stable} != x9-next && -f "$repo_root/relay/RPMS" && -z ${X9_SKIP_RELAY_FETCH:-} ]]; then
+    "$repo_root/scripts/fetch-relay-rpms" "$staged"
+fi
+
 if [[ ${BUILD_VARIANT:-stable} == stable || ${BUILD_VARIANT:-stable} == x9-next ]]; then
     profile="$staged/mkosi.profiles/x9-camera-experimental"
     # Keep the loose firmware in the source overlay for the camera variant.

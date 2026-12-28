@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+k=${KVER:?}
+base=/usr/lib/modules/$k
+initrd=$base/initramfs.img
+
+test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)" = "$k"
+test "$(ls -d /usr/lib/modules/*/vmlinuz)" = "$base/vmlinuz"
+grep -qx 'CONFIG_VIDEO_INTEL_IPU6_IPU7=y' "$base/config"
+
+for module in intel_ipu6 intel_ipu6_isys imx471 ipu_bridge xe iwlwifi nvme dm_crypt intel_ish_ipc; do
+    [[ $(modinfo -k "$k" -F signer "$module") == 'Fedora kernel signing key' ]]
+    [[ $(modinfo -k "$k" -F vermagic "$module") == "$k "* ]]
+    modprobe -S "$k" --show-depends "$module" >/dev/null
+done
+
+for module in vd55g1 v4l2loopback; do
+    path="$base/extra/zirconium-x9/$module.ko"
+    [[ -f $path ]]
+    [[ $(modinfo -F signer "$path") == 'Zirconium X9 local camera modules' ]]
+    [[ $(modinfo -F vermagic "$path") == "$k "* ]]
+    lsinitrd -f "${path#/}" "$initrd" | cmp - "$path"
+done
+
+mapfile -t extra < <(find "$base/extra/zirconium-x9" -type f -name '*.ko*' -printf '%f\n' | sort)
+[[ ${extra[*]} == 'vd55g1.ko v4l2loopback.ko' ]]
+modinfo -k "$k" -F alias vd55g1 | grep -q 'TBE20A1'
+modinfo -k "$k" -F alias intel_ipu6 | grep -qi 'B05D'
+
+test -x /usr/bin/v4l2-relayd
+test -x /usr/bin/v4l2loopback-ctl
+test -f /usr/share/zirconium-x9/module-signing/cert.der
+printf 'Validated native %s and signed camera modules\n' "$k"
