@@ -23,6 +23,18 @@ mkdir -p "${staged}"
 rsync -a --delete --exclude='.git' "${upstream}/" "${staged}/"
 rsync -a "${overlay}/" "${staged}/"
 
+# Terra's metalink intermittently serves inconsistent mirror metadata, which
+# makes dnf5 makecache fail. Use the official CDN directly in the staged
+# sandbox while keeping the same signed repository and GPG policy.
+terra_repo="$staged/mkosi.sandbox/usr/share/dnf5/repos.d/terra.repo"
+if [[ -f "$terra_repo" ]]; then
+    sed -i -e 's|^metalink=|#metalink=|' -e 's|^#baseurl=|baseurl=|' "$terra_repo"
+fi
+
+if [[ ${BUILD_VARIANT:-stable} != x9-next && -f "$repo_root/relay/RPMS" && -z ${X9_SKIP_RELAY_FETCH:-} ]]; then
+    "$repo_root/scripts/fetch-relay-rpms" "$staged"
+fi
+
 if [[ ${BUILD_VARIANT:-stable} == stable || ${BUILD_VARIANT:-stable} == x9-next ]]; then
     profile="$staged/mkosi.profiles/x9-camera-experimental"
     # Keep the loose firmware in the source overlay for the camera variant.

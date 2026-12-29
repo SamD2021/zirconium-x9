@@ -35,7 +35,7 @@ class CameraTests(unittest.TestCase):
     def test_variants_including_switch_back(self):
         with tempfile.TemporaryDirectory() as d:
             work = Path(d)
-            for name in ("overlay", "ir", "scripts"):
+            for name in ("overlay", "ir", "scripts", "relay", "native-kernel"):
                 shutil.copytree(repo / name, work / name, symlinks=True)
             upstream = work / "upstream/zirconium"
             upstream.mkdir(parents=True)
@@ -43,7 +43,8 @@ class CameraTests(unittest.TestCase):
                 (upstream / filename).touch()
             for variant in ("x9-next", "stable", "camera"):
                 subprocess.run([work / "scripts/prepare"], check=True,
-                               env=dict(os.environ, BUILD_VARIANT=variant))
+                               env=dict(os.environ, BUILD_VARIANT=variant,
+                                        X9_SKIP_RELAY_FETCH="1"))
                 profile = work / ".build/zirconium/mkosi.profiles/x9-camera-experimental"
                 tree = profile / "mkosi.extra/usr"
                 enabled = variant == "x9-next"

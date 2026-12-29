@@ -1,32 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Follow Fedora 45 updates while requiring a complete camera-capable kernel.
 mapfile -t kernels < <(rpm --query --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core)
 if (( ${#kernels[@]} != 1 )); then
     echo "Expected exactly one kernel-core package; found ${#kernels[@]}" >&2
     exit 1
 fi
-kernel_release="${kernels[0]}"
-if [[ "${kernel_release}" != *.fc45.x86_64 ]] ||
-    [[ "$(printf '%s\n' 7.2.14 "${kernel_release%%-*}" | sort -V | head -n1)" != 7.2.14 ]]; then
-    echo "Expected Fedora 45 kernel 7.2.14 or newer; found ${kernel_release}" >&2
-    exit 1
-fi
+kernel_release=${kernels[0]}
 
 for package in kernel kernel-modules kernel-modules-core kernel-modules-extra; do
-    package_release="$(rpm --query --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' "${package}")"
-    if [[ "${package_release}" != "${kernel_release}" ]]; then
+    package_release=$(rpm --query --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' "${package}")
+    if [[ ${package_release} != "${kernel_release}" ]]; then
         echo "Kernel package ${package} does not match ${kernel_release}: ${package_release}" >&2
         exit 1
     fi
 done
 
-module_root="/usr/lib/modules/${kernel_release}"
+module_root=/usr/lib/modules/${kernel_release}
 test -d "${module_root}"
+
+if [[ -f /usr/lib/zirconium-x9/features/native-kernel-7.4 ]]; then
+    expected=$(</usr/lib/zirconium-x9/features/native-kernel-7.4)
+    [[ ${kernel_release} == "${expected}" ]]
+    grep -qx 'CONFIG_VIDEO_INTEL_IPU6_IPU7=y' "${module_root}/config"
+    for camera_module in intel-ipu6 intel-ipu6-isys imx471 vd55g1 v4l2loopback; do
+        module_path=$(find "${module_root}" -type f -name "${camera_module}.ko*" -print -quit)
+        if [[ -z ${module_path} ]]; then
+            echo "Required native camera module ${camera_module} is missing from ${kernel_release}" >&2
+            exit 1
+        fi
+    done
+    printf 'Validated native kernel %s and unified X9 camera modules\n' "${kernel_release}"
+    exit 0
+fi
+
+if [[ ${kernel_release} != *.fc45.x86_64 ]] ||
+    [[ $(printf '%s\n' 7.2.14 "${kernel_release%%-*}" | sort -V | head -n1) != 7.2.14 ]]; then
+    echo "Expected Fedora 45 kernel 7.2.14 or newer; found ${kernel_release}" >&2
+    exit 1
+fi
+
 for camera_module in intel-ipu7 intel-ipu7-isys imx471; do
-    camera_module_path="$(find "${module_root}" -type f -name "${camera_module}.ko*" -print -quit)"
-    if [[ -z "${camera_module_path}" ]]; then
+    camera_module_path=$(find "${module_root}" -type f -name "${camera_module}.ko*" -print -quit)
+    if [[ -z ${camera_module_path} ]]; then
         echo "Required X9 camera module ${camera_module} is missing from ${kernel_release}" >&2
         exit 1
     fi

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+staged=${1:?staged mkosi tree}
+dest="$repo/.build/relay-rpms"
+mkdir -p "$dest"
+
+fetch_verified() {
+    local sha=$1 url=$2 output=$3
+    if [[ ! -f "$output" ]] || ! printf '%s  %s\n' "$sha" "$output" | sha256sum -c - >/dev/null 2>&1; then
+        curl -fL --retry 3 --retry-delay 2 -o "$output" "$url"
+    fi
+    printf '%s  %s\n' "$sha" "$output" | sha256sum -c -
+}
+
+while read -r sha filename url; do
+    [[ -n ${sha:-} && $sha != \#* ]] || continue
+    fetch_verified "$sha" "$url" "$dest/$filename"
+done <"$repo/relay/RPMS"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for package in v4l2-relayd v4l2loopback; do
+    (cd "$tmp" && rpm2cpio "$dest/$package.rpm" | cpio -idm --quiet)
+done
+
+profile="$staged/mkosi.profiles/x9-relay/mkosi.extra"
+install -Dm755 "$tmp/usr/bin/v4l2-relayd" "$profile/usr/bin/v4l2-relayd"
+install -Dm755 "$tmp/usr/bin/v4l2loopback-ctl" "$profile/usr/bin/v4l2loopback-ctl"
+install -Dm644 "$tmp/usr/share/licenses/v4l2-relayd/LICENSE" \
+    "$profile/usr/share/licenses/v4l2-relayd/LICENSE"
+install -Dm644 "$tmp/usr/share/licenses/v4l2loopback/COPYING" \
+    "$profile/usr/share/licenses/v4l2loopback/COPYING"

@@ -2,17 +2,47 @@
 # Run in the image after rechunking.
 set -euo pipefail
 mode=${1:?image variant}
-release=${2:?expected kernel}
+release=${2:?expected IR kernel}
+native=${4:-}
 marker=/usr/lib/zirconium-x9/features/ir-lab
+
 case $mode in
-    stable|camera) test ! -e "$marker"; test ! -e /usr/bin/x9 ;;
-    x9-next|ir-local)
+    stable|camera)
+        test ! -e "$marker"
+        test ! -e /usr/bin/x9
+        native_marker=/usr/lib/zirconium-x9/features/native-kernel-7.4
+        test "$(<"$native_marker")" = "${native:?native kernel release}"
+        test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)" = "$native"
+        test -x /usr/bin/v4l2-relayd
+        test -x /usr/bin/v4l2loopback-ctl
+        ;;
+    x9-next)
+        test "$(<"$marker")" = "$release"
+        test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)" = "$release"
+        /usr/bin/x9 camera ir-status --help >/dev/null
+        ;;
+    ir-local)
         test "$(<"$marker")" = "$release"
         test "$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)" = "$release"
         /usr/bin/x9 camera ir-status --help >/dev/null
         ;;
     *) exit 2 ;;
 esac
+
+if [[ $mode == stable || $mode == camera ]]; then
+    test ! -e /usr/lib/depmod.d/90-x9-ir.conf
+    base=/usr/lib/modules/$native
+    mapfile -t extra < <(find "$base/extra/zirconium-x9" -type f -name '*.ko*' -printf '%f\n' | sort)
+    [[ ${extra[*]} == 'v4l2loopback.ko vd55g1.ko' ]]
+    for module in vd55g1 v4l2loopback; do
+        path="$base/extra/zirconium-x9/$module.ko"
+        [[ $(modinfo -F signer "$path") == 'Zirconium X9 local camera modules' ]]
+        [[ $(modinfo -F vermagic "$path") == "$native "* ]]
+        lsinitrd -f "${path#/}" "$base/initramfs.img" | cmp - "$path"
+    done
+    exit 0
+fi
+
 if [[ $mode != ir-local ]]; then
     test ! -e /usr/lib/depmod.d/90-x9-ir.conf
     test -z "$(find /usr/lib/modules -path '*/extra/zirconium-x9/*.ko*' -print -quit)"

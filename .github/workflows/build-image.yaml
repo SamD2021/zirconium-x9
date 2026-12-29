@@ -68,12 +68,20 @@ jobs:
         if: steps.candidate.outputs.digest == ''
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3
 
+      - name: Install RPM tooling
+        if: steps.candidate.outputs.digest == ''
+        run: |
+          if ! command -v rpm2cpio >/dev/null || ! command -v cpio >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y rpm cpio
+          fi
+
       - name: Validate repository inputs
         if: steps.candidate.outputs.digest == ''
         run: |
           set -euo pipefail
           just --fmt --check
-          for script in scripts/{prepare,prepare-release,personal,clean,assert-image,verify-published-image,verify-1password-key,ir-*} ir/verify-image; do
+          for script in scripts/{prepare,prepare-release,personal,clean,assert-image,verify-published-image,verify-1password-key,fetch-native-kernel,build-native-kernel,fetch-relay-rpms,ir-*} ir/verify-image native-kernel/replace native-kernel/verify-image overlay/mkosi.profiles/x9-relay/mkosi.postinst.chroot; do
             bash -n "$script"
           done
           python3 -B ir/test.py
@@ -86,6 +94,7 @@ jobs:
           bash -n overlay/mkosi.profiles/x9-camera-experimental/mkosi.extra/usr/libexec/zirconium-x9-sign-camera-modules
           bash -n overlay/mkosi.profiles/x9-camera-experimental/mkosi.extra/usr/libexec/zirconium-x9-camera-timing
           udevadm verify overlay/mkosi.profiles/x9-camera-experimental/mkosi.extra/usr/lib/udev/rules.d/90-zirconium-x9-camera-timing.rules
+          udevadm verify overlay/mkosi.profiles/x9-relay/mkosi.extra/usr/lib/udev/rules.d/90-zirconium-x9-relay.rules
           jq -e . .github/renovate.json5 >/dev/null
           git diff --check
 
@@ -96,26 +105,38 @@ jobs:
       - name: Render mkosi configuration
         if: steps.candidate.outputs.digest == ''
         run: |
-          if [[ "${BUILD_VARIANT}" == camera ]]; then
-            just cat-config-camera
-          else
-            just cat-config
-          fi
+          case "${BUILD_VARIANT}" in
+            camera) just cat-config-camera ;;
+            x9-next) just cat-config-x9-next ;;
+            *) just cat-config ;;
+          esac
 
       - name: Build image
         if: steps.candidate.outputs.digest == ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [[ "${BUILD_VARIANT}" == camera ]]; then
-            just build-camera
-          else
-            just build
-          fi
+          case "${BUILD_VARIANT}" in
+            camera) just build-camera ;;
+            x9-next) just build-x9-next ;;
+            *) just build ;;
+          esac
 
       - name: Load image
         if: steps.candidate.outputs.digest == ''
         run: just load
+
+      - name: Apply native 7.4 kernel and signed camera modules
+        if: steps.candidate.outputs.digest == ''
+        env:
+          X9_CAMERA_MODULE_SIGNING_KEY: ${{ secrets.X9_CAMERA_MODULE_SIGNING_KEY }}
+          X9_CAMERA_MODULE_SIGNING_CERT: ${{ secrets.X9_CAMERA_MODULE_SIGNING_CERT }}
+        run: |
+          if [[ "${BUILD_VARIANT}" == x9-next ]]; then
+            echo 'x9-next keeps its pinned IR-lab kernel'
+            exit 0
+          fi
+          just build-native-kernel
 
       - name: Rechunk image
         if: steps.candidate.outputs.digest == ''

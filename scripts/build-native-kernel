@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+image=${1:?image reference}
+kver=$(<"$repo/native-kernel/kernel-release")
+context="$repo/.build/native-kernel/context"
+
+: "${X9_CAMERA_MODULE_SIGNING_KEY:?set X9_CAMERA_MODULE_SIGNING_KEY}"
+: "${X9_CAMERA_MODULE_SIGNING_CERT:?set X9_CAMERA_MODULE_SIGNING_CERT}"
+[[ -d $repo/.build/native-kernel/src/v4l2loopback ]]
+
+key_file=$X9_CAMERA_MODULE_SIGNING_KEY
+cert_file=$X9_CAMERA_MODULE_SIGNING_CERT
+tmp_key=
+tmp_cert=
+if [[ ! -f $key_file ]]; then
+    tmp_key=$(mktemp)
+    printf '%s\n' "$X9_CAMERA_MODULE_SIGNING_KEY" >"$tmp_key"
+    key_file=$tmp_key
+fi
+if [[ ! -f $cert_file ]]; then
+    tmp_cert=$(mktemp)
+    printf '%s\n' "$X9_CAMERA_MODULE_SIGNING_CERT" >"$tmp_cert"
+    cert_file=$tmp_cert
+fi
+cert_der=$(mktemp)
+trap 'rm -f "$cert_der" ${tmp_key:+"$tmp_key"} ${tmp_cert:+"$tmp_cert"}' EXIT
+if ! openssl x509 -inform DER -in "$cert_file" \
+        -outform DER -out "$cert_der" 2>/dev/null; then
+    openssl x509 -in "$cert_file" -outform DER -out "$cert_der"
+fi
+
+rm -rf "$context"
+mkdir -p "$context/build" "$context/runtime"
+cp "$repo/native-kernel/Containerfile" "$repo/native-kernel/replace" \
+    "$repo/native-kernel/verify-image" "$repo/native-kernel/f46.asc" "$context/"
+cp "$repo/ir/patches/05-privacy.patch" "$context/"
+cp -a "$repo/.build/native-kernel/src/v4l2loopback" "$context/v4l2loopback"
+cp "$repo"/.build/native-kernel/rpms/*.rpm "$context/build/"
+for package in kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra; do
+    cp "$repo/.build/native-kernel/rpms/$package-$kver.rpm" "$context/runtime/"
+done
+
+version="45.$(date -u +%Y%m%d%H%M%S).native74"
+podman build \
+    --pull=never \
+    --format docker \
+    --build-arg "BASE=$image" \
+    --build-arg "KVER=$kver" \
+    --build-arg "IMAGE_VERSION=$version" \
+    --secret "id=x9key,src=$key_file" \
+    --secret "id=x9cert,src=$cert_der" \
+    -t "$image" \
+    "$context"
