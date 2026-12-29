@@ -188,22 +188,22 @@ podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
         test -x /usr/bin/v4l2loopback-ctl
         test -f /usr/share/zirconium-x9/module-signing/cert.der
         test -f /usr/lib/zirconium-x9/camera-relay.env
-        grep -Fqx 'LIBCAMERA_PIPELINES_MATCH_LIST=simple' /usr/lib/zirconium-x9/camera-relay.env
-        grep -Fqx 'FORMAT=NV12' /usr/lib/zirconium-x9/camera-relay.env
-        grep -Fq 'SPLASHSRC=' /usr/lib/zirconium-x9/camera-relay.env
-        grep -Fq 'gamma=2.4 contrast=1.25 saturation=1.45' /usr/lib/zirconium-x9/camera-relay.env
-        grep -Fqx 'CARD_LABEL="Hardware ISP Camera"' /usr/lib/zirconium-x9/camera-relay.env
+        grep -Fqx "LIBCAMERA_PIPELINES_MATCH_LIST=simple" /usr/lib/zirconium-x9/camera-relay.env
+        grep -Fqx "FORMAT=NV12" /usr/lib/zirconium-x9/camera-relay.env
+        grep -Fq "SPLASHSRC=" /usr/lib/zirconium-x9/camera-relay.env
+        grep -Fq "gamma=2.4 contrast=1.25 saturation=1.45" /usr/lib/zirconium-x9/camera-relay.env
+        grep -Fqx "CARD_LABEL=\"Hardware ISP Camera\"" /usr/lib/zirconium-x9/camera-relay.env
         test -f /usr/lib/systemd/system/zirconium-x9-camera-relay.service
         test -L /usr/lib/systemd/system/multi-user.target.wants/zirconium-x9-camera-relay.service
-        grep -Fq 'sync=false' /usr/lib/systemd/system/zirconium-x9-camera-relay.service
-        grep -Fq 'DeviceAllow=/dev/dma_heap/system rw' /usr/lib/systemd/system/zirconium-x9-camera-relay.service
-        grep -Fq 'DeviceAllow=/dev/udmabuf rw' /usr/lib/systemd/system/zirconium-x9-camera-relay.service
-        grep -Fqx 'options v4l2loopback video_nr=50 exclusive_caps=1 card_label="Hardware ISP Camera"' \
+        grep -Fq "sync=false" /usr/lib/systemd/system/zirconium-x9-camera-relay.service
+        grep -Fq "DeviceAllow=/dev/dma_heap/system rw" /usr/lib/systemd/system/zirconium-x9-camera-relay.service
+        grep -Fq "DeviceAllow=/dev/udmabuf rw" /usr/lib/systemd/system/zirconium-x9-camera-relay.service
+        grep -Fqx "options v4l2loopback video_nr=50 exclusive_caps=1 card_label=\"Hardware ISP Camera\"" \
           /usr/lib/modprobe.d/99-zirconium-x9-relay.conf
-        grep -Fqx 'v4l2loopback' /usr/lib/modules-load.d/99-zirconium-x9-relay.conf
+        grep -Fqx "v4l2loopback" /usr/lib/modules-load.d/99-zirconium-x9-relay.conf
         test -f /usr/lib/udev/rules.d/90-zirconium-x9-relay.rules
         test -f /usr/share/wireplumber/wireplumber.conf.d/90-zirconium-x9-camera-relay.conf
-        grep -Fq 'node.disabled = true' /usr/share/wireplumber/wireplumber.conf.d/90-zirconium-x9-camera-relay.conf
+        grep -Fq "node.disabled = true" /usr/share/wireplumber/wireplumber.conf.d/90-zirconium-x9-camera-relay.conf
         systemd-analyze verify /usr/lib/systemd/system/zirconium-x9-camera-relay.service
       fi
     fi
