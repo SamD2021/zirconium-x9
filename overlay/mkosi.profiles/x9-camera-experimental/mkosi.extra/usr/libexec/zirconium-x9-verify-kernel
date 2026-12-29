@@ -23,7 +23,7 @@ if [[ -f /usr/lib/zirconium-x9/features/native-kernel-7.4 ]]; then
     expected=$(</usr/lib/zirconium-x9/features/native-kernel-7.4)
     [[ ${kernel_release} == "${expected}" ]]
     grep -qx 'CONFIG_VIDEO_INTEL_IPU6_IPU7=y' "${module_root}/config"
-    for camera_module in intel_ipu6 intel_ipu6_isys imx471 vd55g1 v4l2loopback; do
+    for camera_module in intel-ipu6 intel-ipu6-isys imx471 vd55g1 v4l2loopback; do
         module_path=$(find "${module_root}" -type f -name "${camera_module}.ko*" -print -quit)
         if [[ -z ${module_path} ]]; then
             echo "Required native camera module ${camera_module} is missing from ${kernel_release}" >&2
