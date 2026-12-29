@@ -24,7 +24,7 @@ for module in vd55g1 v4l2loopback; do
 done
 
 mapfile -t extra < <(find "$base/extra/zirconium-x9" -type f -name '*.ko*' -printf '%f\n' | sort)
-[[ ${extra[*]} == 'vd55g1.ko v4l2loopback.ko' ]]
+[[ ${extra[*]} == 'v4l2loopback.ko vd55g1.ko' ]]
 modinfo -k "$k" -F alias vd55g1 | grep -q 'TBE20A1'
 modinfo -k "$k" -F alias intel_ipu6 | grep -qi 'B05D'
 

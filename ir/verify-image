@@ -33,7 +33,7 @@ if [[ $mode == stable || $mode == camera ]]; then
     test ! -e /usr/lib/depmod.d/90-x9-ir.conf
     base=/usr/lib/modules/$native
     mapfile -t extra < <(find "$base/extra/zirconium-x9" -type f -name '*.ko*' -printf '%f\n' | sort)
-    [[ ${extra[*]} == 'vd55g1.ko v4l2loopback.ko' ]]
+    [[ ${extra[*]} == 'v4l2loopback.ko vd55g1.ko' ]]
     for module in vd55g1 v4l2loopback; do
         path="$base/extra/zirconium-x9/$module.ko"
         [[ $(modinfo -F signer "$path") == 'Zirconium X9 local camera modules' ]]
