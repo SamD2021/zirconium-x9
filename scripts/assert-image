@@ -40,6 +40,17 @@ podman run --rm --entrypoint=/usr/bin/bash "${image}" -euo pipefail -c '
       policycoreutils-python-utils \
       pulseaudio-utils \
       zsh
+    for package in niri dms dms-cli dux-greeter; do
+        minimum=2.2.2
+        if [[ $package == niri ]]; then
+            minimum=26.12
+        fi
+        installed="$(rpm -q --qf "%{VERSION}" "$package")"
+        echo "$package $installed"
+        test "$(printf "%s\n" "$minimum" "$installed" | sort -V | head -n1)" = "$minimum"
+    done
+    niri validate -c /usr/share/zirconium/zdots/system/niri/zirconium.kdl
+    grep -Fq "spawn \"dms\" \"screenshot\" \"draw\";" /usr/share/zirconium/zdots/system/niri/includes/binds.kdl
     onepassword_version="$(rpm -q --qf "%{VERSION}\n" 1password)"
     test "$(printf "%s\n" 8.12.32 "${onepassword_version}" | sort -V | head -n1)" = 8.12.32
     onepassword_root=/usr/lib/1Password
